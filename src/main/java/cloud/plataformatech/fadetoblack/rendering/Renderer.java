@@ -2,7 +2,9 @@ package cloud.plataformatech.fadetoblack.rendering;
 
 import cloud.plataformatech.fadetoblack.ai.Node;
 import cloud.plataformatech.fadetoblack.app.GameApplication;
+import cloud.plataformatech.fadetoblack.entity.Direction;
 import cloud.plataformatech.fadetoblack.entity.Enemy;
+import cloud.plataformatech.fadetoblack.entity.Fireball;
 import cloud.plataformatech.fadetoblack.entity.Player;
 import cloud.plataformatech.fadetoblack.input.InputManager;
 import cloud.plataformatech.fadetoblack.input.InputManager.Action;
@@ -55,6 +57,14 @@ public class Renderer {
     private int hudDetailLevel = 0;
     private final GameHud gameHud = new GameHud();
     private final CombatEffects combatEffects = new CombatEffects();
+    // Sprites pixel art 4 direções (com fallback para o desenho vetorial se os PNGs não carregarem)
+    private final SpriteAtlas sprites = new SpriteAtlas();
+    // Janela visível sobre o mundo (vem da câmera do GameWorld); usada para desenhar só o que aparece na tela
+    private double viewX = 0.0;
+    private double viewY = 0.0;
+    // Ciclos de animação: caminhada (idle=0, passo esq.=1, passo dir.=2) e batida de asas / flutuação
+    private static final int[] WALK_CYCLE = {1, 0, 2, 0};
+    private static final int[] FLAP_CYCLE = {0, 1, 2, 1};
 
     /**
      * Vincula o renderizador ao contexto gráfico do Canvas principal da cena.
@@ -94,6 +104,11 @@ public class Renderer {
         gc.setFill(world.getTileMap().getCurrentMapType().getAmbientColor());
         gc.fillRect(0, 0, GameApplication.WIDTH, GameApplication.HEIGHT);
 
+        // Câmera: tudo que pertence ao mundo é desenhado deslocado; a HUD global (camada 7) volta ao zero
+        viewX = world.getCameraX();
+        viewY = world.getCameraY();
+        gc.translate(-viewX, -viewY);
+
         // 1. Camada base: matriz bidimensional de solos e paredes
         drawTileMap(world.getTileMap());
 
@@ -111,6 +126,7 @@ public class Renderer {
         for (Enemy enemy : world.getEnemies()) {
             drawEnemy(enemy);
         }
+        drawFireballs(world.getFireballs());
 
         combatEffects.render(gc, world, deltaTime);
 
@@ -119,6 +135,9 @@ public class Renderer {
         for (Enemy enemy : world.getEnemies()) {
             drawEnemyOverheadHUD(enemy);
         }
+
+        // Volta ao espaço de tela (sem câmera) para a interface fixa
+        gc.translate(viewX, viewY);
 
         // 7. Camada de interface global: vida, fé, bioma, telemetria e notificações
         gameHud.render(gc, world, deltaTime, hudDetailLevel == 0);
@@ -277,7 +296,8 @@ public class Renderer {
 
         String[] options = {"Iniciar jornada", "Configurações", "Sair"};
         for (int i = 0; i < options.length; i++) {
-            drawMenuButton(72, 302 + i * 53, 326, 42, options[i], i == selectedIndex);
+            drawMenuButton(MenuLayout.MAIN.x(), MenuLayout.MAIN.firstBaseline() + i * MenuLayout.MAIN.step(),
+                    MenuLayout.MAIN.width(), MenuLayout.MAIN.height(), options[i], i == selectedIndex);
         }
 
         gc.setFill(Color.web("#a1a1aa"));
@@ -301,7 +321,7 @@ public class Renderer {
         gc.setFont(Font.font("SansSerif", FontWeight.NORMAL, 11));
         gc.fillText("Uma rota. Três destinos. Nenhum seguro.", 611, 496);
         gc.fillText("Mouse: ataque  •  Q: cura  •  E: Raio de Luz", 611, 518);
-        gc.fillText("↑  ↓  NAVEGAR         ENTER  CONFIRMAR", 611, 548);
+        gc.fillText("↑  ↓  NAVEGAR         ENTER  CONFIRMAR   •   OU USE O MOUSE", 611, 548);
     }
 
     public void drawThemedPauseMenu(int selectedIndex) {
@@ -321,12 +341,12 @@ public class Renderer {
 
         String[] options = {"Continuar", "Novo jogo", "Configurações", "Menu inicial", "Sair"};
         for (int i = 0; i < options.length; i++) {
-            drawMenuButton(panelX + 50, 245 + i * 48, panelWidth - 100, 38,
-                    options[i], i == selectedIndex);
+            drawMenuButton(MenuLayout.PAUSE.x(), MenuLayout.PAUSE.firstBaseline() + i * MenuLayout.PAUSE.step(),
+                    MenuLayout.PAUSE.width(), MenuLayout.PAUSE.height(), options[i], i == selectedIndex);
         }
         gc.setFill(Color.web("#a1a1aa"));
         gc.setFont(Font.font("SansSerif", FontWeight.NORMAL, 12));
-        gc.fillText("[↑/↓] Navegar   •   [Enter] Selecionar", 400, 476);
+        gc.fillText("[↑/↓] Navegar   •   [Enter] Selecionar   •   ou use o mouse", 400, 476);
         gc.fillText("[Esc] Continuar", 400, 493);
     }
 
@@ -354,15 +374,18 @@ public class Renderer {
         Action[] actions = Action.values();
         for (int i = 0; i < actions.length; i++) {
             boolean selected = selectedIndex == i;
-            drawSettingsRow(84, 164 + i * 29, 632, 26, actions[i].getLabel(),
+            drawSettingsRow(MenuLayout.SETTINGS.x(), MenuLayout.SETTINGS.firstBaseline() + i * MenuLayout.SETTINGS.step(),
+                    MenuLayout.SETTINGS.width(), MenuLayout.SETTINGS.height(), actions[i].getLabel(),
                     awaitingBinding && selected ? "PRESSIONE UMA TECLA..." : input.getBinding(actions[i]).getName(),
                     selected);
         }
 
         String[] hudModes = {"Completa", "Compacta", "Oculta"};
-        drawSettingsRow(84, 164 + actions.length * 29, 632, 26,
+        drawSettingsRow(MenuLayout.SETTINGS.x(), MenuLayout.SETTINGS.firstBaseline() + actions.length * MenuLayout.SETTINGS.step(),
+                MenuLayout.SETTINGS.width(), MenuLayout.SETTINGS.height(),
                 "Detalhe da telemetria", hudModes[hudDetailLevel], selectedIndex == actions.length);
-        drawSettingsRow(84, 164 + (actions.length + 1) * 29, 632, 26,
+        drawSettingsRow(MenuLayout.SETTINGS.x(), MenuLayout.SETTINGS.firstBaseline() + (actions.length + 1) * MenuLayout.SETTINGS.step(),
+                MenuLayout.SETTINGS.width(), MenuLayout.SETTINGS.height(),
                 "Voltar", fromPause ? "Retornar à pausa" : "Voltar ao menu", selectedIndex == actions.length + 1);
 
         gc.setFill(message.isEmpty() ? Color.web("#71717a") : Color.web("#fbbf24"));
@@ -639,8 +662,14 @@ public class Renderer {
     private void drawTileMap(TileMap map) {
         int tileSize = TileMap.TILE_SIZE;
 
-        for (int c = 0; c < map.getCols(); c++) {
-            for (int r = 0; r < map.getRows(); r++) {
+        // Só rasteriza os tiles dentro da janela visível (essencial nos mapas grandes)
+        int firstCol = Math.max(0, (int) Math.floor(viewX / tileSize));
+        int lastCol = Math.min(map.getCols() - 1, (int) Math.floor((viewX + GameApplication.WIDTH) / tileSize));
+        int firstRow = Math.max(0, (int) Math.floor(viewY / tileSize));
+        int lastRow = Math.min(map.getRows() - 1, (int) Math.floor((viewY + GameApplication.HEIGHT) / tileSize));
+
+        for (int c = firstCol; c <= lastCol; c++) {
+            for (int r = firstRow; r <= lastRow; r++) {
                 Tile tile = map.getTile(c, r);
                 TerrainType type = tile.getEffectiveType();
                 double px = c * tileSize;
@@ -1047,12 +1076,138 @@ public class Renderer {
     // ==========================================================================
     // 5. RENDERIZAÇÃO VETORIAL DOS PERSONAGENS (PROTAGONISTA E ARQUÉTIPOS)
     // ==========================================================================
+    /** Frame do ciclo de caminhada: 0 (parado) ou 1/2 (passos alternados). */
+    private static int walkFrame(boolean moving, double walkTimer) {
+        return moving ? WALK_CYCLE[((int) walkTimer) & 3] : 0;
+    }
+
+    /** Sombra elíptica no chão sob um personagem. */
+    private void drawGroundShadow(double x, double y, double w, double alpha) {
+        gc.setFill(Color.web("#000000", alpha));
+        gc.fillOval(x + (32.0 - w) / 2.0, y + 26, w, 9);
+    }
+
+    /**
+     * Desenha o Paladino em pixel art: o sprite acompanha a direção da mira (4 lados) e anda com
+     * ciclo de 2 passos. Mantém a aura dourada que facilita localizá-lo durante perseguições.
+     *
+     * @param player Entidade controlada pelo jogador.
+     */
+    private void drawPlayer(Player player) {
+        if (!sprites.isReady()) {
+            drawPlayerVector(player);
+            return;
+        }
+        double px = player.getX();
+        double py = player.getY();
+
+        gc.setFill(Color.web("#ffd166", 0.25));
+        gc.fillOval(px - 4, py - 4, player.getWidth() + 8, player.getHeight() + 8);
+        drawGroundShadow(px, py, 22, 0.30);
+        sprites.draw(gc, SpriteAtlas.Sheet.PALADIN, player.getFacing(),
+                walkFrame(player.isMoving(), player.getWalkTimer()), px, py);
+    }
+
+    /**
+     * Desenha cada arquétipo em pixel art, virado para onde está se movendo (4 lados):
+     * Demônio (caminhada + brilho ao conjurar fogo), Morcego (batida de asas rápida + rastro no bote)
+     * e Espírito (flutuação, translúcido e ainda mais fantasmagórico dentro de paredes).
+     *
+     * @param enemy Agente autônomo a ser renderizado.
+     */
+    private void drawEnemy(Enemy enemy) {
+        if (!sprites.isReady()) {
+            drawEnemyVector(enemy);
+            return;
+        }
+        double ex = enemy.getX();
+        double ey = enemy.getY();
+        double anim = enemy.getAnimationTimer();
+        Direction dir = enemy.getFacing();
+
+        switch (enemy.getArchetype()) {
+            case DEMON -> {
+                drawGroundShadow(ex, ey, 26, 0.32);
+                sprites.draw(gc, SpriteAtlas.Sheet.DEMON, dir, walkFrame(enemy.isMoving(), enemy.getWalkTimer()), ex, ey);
+                double cast = enemy.getCastProgress();
+                if (cast >= 0.0) {
+                    drawCastGlow(enemy, cast);
+                }
+            }
+            case BAT -> {
+                double bob = Math.sin(anim * 0.8) * 2.0;
+                drawGroundShadow(ex, ey + 4, 16, 0.20);
+                double flapSpeed = enemy.isLunging() ? 5.6 : 2.8;
+                int frame = FLAP_CYCLE[((int) (anim * flapSpeed)) & 3];
+                if (enemy.isLunging()) {
+                    // Rastro do bote: imagem residual translúcida atrás do morcego
+                    gc.setGlobalAlpha(0.35);
+                    sprites.draw(gc, SpriteAtlas.Sheet.BAT, dir, frame,
+                            ex - dir.getDx() * 12, ey - dir.getDy() * 12 + bob - 4);
+                    gc.setGlobalAlpha(1.0);
+                }
+                sprites.draw(gc, SpriteAtlas.Sheet.BAT, dir, frame, ex, ey + bob - 4);
+            }
+            case GHOST -> {
+                double hover = Math.sin(anim) * 3.0;
+                drawGroundShadow(ex, ey + 4, 18, 0.18);
+
+                // Aura translúcida ciano (identidade do espectro)
+                gc.setFill(Color.web("#90e0ef", 0.3));
+                gc.fillOval(ex - 4, ey - 4 + hover, enemy.getWidth() + 8, enemy.getHeight() + 8);
+
+                // Dentro de uma parede ele fica bem mais transparente: "atravessando"
+                double alpha = enemy.isPhasing() ? 0.45 + 0.10 * Math.sin(anim * 2.0) : 0.88;
+                gc.setGlobalAlpha(alpha);
+                sprites.draw(gc, SpriteAtlas.Sheet.GHOST, dir, FLAP_CYCLE[((int) (anim * 0.5)) & 3], ex, ey - 2 + hover);
+                gc.setGlobalAlpha(1.0);
+            }
+        }
+    }
+
+    /** Orbe de fogo que cresce na frente do Demônio enquanto ele conjura (aviso para o jogador desviar). */
+    private void drawCastGlow(Enemy enemy, double progress) {
+        Direction d = enemy.getFacing();
+        double cx = enemy.getX() + enemy.getWidth() / 2.0 + d.getDx() * 20;
+        double cy = enemy.getY() + enemy.getHeight() / 2.0 + d.getDy() * 20 - 2;
+        double r = 3.0 + 9.0 * progress + Math.sin(progress * 40.0) * 1.2;
+        gc.setFill(Color.web("#ff6b00", 0.28));
+        gc.fillOval(cx - r * 1.8, cy - r * 1.8, r * 3.6, r * 3.6);
+        gc.setFill(Color.web("#ff9e00", 0.9));
+        gc.fillOval(cx - r, cy - r, r * 2, r * 2);
+        gc.setFill(Color.web("#fff3b0"));
+        gc.fillOval(cx - r * 0.45, cy - r * 0.45, r * 0.9, r * 0.9);
+    }
+
+    /** Bolas de Fogo do Demônio: sprite tremulante com rastro de brasas. */
+    private void drawFireballs(List<Fireball> fireballs) {
+        for (Fireball f : fireballs) {
+            for (int i = 1; i <= 4; i++) {
+                double back = i * 7.0;
+                double size = 7.0 - i;
+                gc.setFill(Color.web(i % 2 == 0 ? "#ff6b00" : "#ffd60a", 0.45 * (1.0 - i / 5.0)));
+                gc.fillRect(Math.round(f.getX() - f.getDirX() * back - size / 2.0),
+                        Math.round(f.getY() - f.getDirY() * back - size / 2.0), size, size);
+            }
+            gc.setFill(Color.web("#ff6b00", 0.25));
+            gc.fillOval(f.getX() - 18, f.getY() - 18, 36, 36);
+            if (sprites.isReady()) {
+                sprites.drawFireball(gc, (int) (f.getTraveled() / 9.0), f.getX(), f.getY());
+            } else {
+                gc.setFill(Color.web("#ff6b00"));
+                gc.fillOval(f.getX() - 8, f.getY() - 8, 16, 16);
+                gc.setFill(Color.web("#fff3b0"));
+                gc.fillOval(f.getX() - 4, f.getY() - 4, 8, 8);
+            }
+        }
+    }
+
     /**
      * Desenha o sprite estilizado do protagonista (Paladino) com aura dourada e emblema templário.
      *
      * @param player Entidade controlada pelo jogador.
      */
-    private void drawPlayer(Player player) {
+    private void drawPlayerVector(Player player) {
         double px = player.getX();
         double py = player.getY();
         double w = player.getWidth();
@@ -1087,7 +1242,7 @@ public class Renderer {
      *
      * @param enemy Agente autônomo a ser renderizado.
      */
-    private void drawEnemy(Enemy enemy) {
+    private void drawEnemyVector(Enemy enemy) {
         double ex = enemy.getX();
         double ey = enemy.getY();
         double w = enemy.getWidth();
@@ -1197,13 +1352,13 @@ public class Renderer {
             // Posicionamento inteligente: prefere acima da cabeça; porém, se invadir a zona do cabeçalho
             // global (y < 38 px), inverte automaticamente o cartão para baixo do sprite
             double boxY = ey - boxH - 8.0;
-            if (boxY < 38.0) {
+            if (boxY < viewY + 38.0) {
                 boxY = ey + enemy.getHeight() + 8.0;
             }
 
             // Clamping rígido dentro da área lógica útil (800x600) com margem de segurança de 6 px
-            boxX = Math.max(6, Math.min(GameApplication.WIDTH - boxW - 6, boxX));
-            boxY = Math.min(GameApplication.HEIGHT - boxH - 6, boxY);
+            boxX = Math.max(viewX + 6, Math.min(viewX + GameApplication.WIDTH - boxW - 6, boxX));
+            boxY = Math.min(viewY + GameApplication.HEIGHT - boxH - 6, boxY);
 
             // Cartão translúcido escuro com borda colorida na identidade do arquétipo
             gc.setFill(Color.web("#0b090a", 0.90));
@@ -1222,13 +1377,20 @@ public class Renderer {
             // Linha 2: Latência computacional do A*, contagem de nós avaliados e waypoints restantes
             gc.setFont(Font.font("Consolas", FontWeight.NORMAL, 9));
             gc.setFill(Color.web("#e0e1dd"));
-            gc.fillText(String.format("A* Lat: %.2f ms | Nós: %d | Passos: %d",
-                    enemy.getAstarLatencyMs(), enemy.getNodesExplored(), enemy.getStepsRemaining()), boxX + 6, boxY + 26);
+            if (enemy.getArchetype().canPhaseThroughWalls()) {
+                // O Espírito voa em linha reta por cima do cenário: não há busca A* para mostrar
+                gc.fillText("Rota: LINHA RETA (sem A*, ignora o mapa)", boxX + 6, boxY + 26);
+                gc.fillText(String.format("Em parede: %s", enemy.isPhasing() ? "SIM (atravessando)" : "NÃO"),
+                        boxX + 6, boxY + 39);
+            } else {
+                gc.fillText(String.format("A* Lat: %.2f ms | Nós: %d | Passos: %d",
+                        enemy.getAstarLatencyMs(), enemy.getNodesExplored(), enemy.getStepsRemaining()), boxX + 6, boxY + 26);
 
-            // Linha 3: Decomposição matemática da função de avaliação F = G + H
-            gc.fillText(String.format("Score Rota F: %d (G:%d + H:%d)",
-                    enemy.getPathCost() + enemy.getHeuristicDistance(),
-                    enemy.getPathCost(), enemy.getHeuristicDistance()), boxX + 6, boxY + 39);
+                // Linha 3: Decomposição matemática da função de avaliação F = G + H
+                gc.fillText(String.format("Score Rota F: %d (G:%d + H:%d)",
+                        enemy.getPathCost() + enemy.getHeuristicDistance(),
+                        enemy.getPathCost(), enemy.getHeuristicDistance()), boxX + 6, boxY + 39);
+            }
 
             // Linha 4: Velocidade instantânea e custo efetivo do solo (destaca em âmbar quando desacelerado)
             Color statusColor = enemy.getCurrentSlowPercent() > 0 ? Color.web("#ffb703") : Color.web("#52b788");
@@ -1252,7 +1414,9 @@ public class Renderer {
             gc.setFont(Font.font("Consolas", FontWeight.BOLD, 9));
             gc.setTextAlign(TextAlignment.CENTER);
             gc.setFill(Color.WHITE);
-            gc.fillText(String.format("%s | A*:%.2fms", enemy.getArchetype().getDisplayName(), enemy.getAstarLatencyMs()),
+            gc.fillText(enemy.getArchetype().canPhaseThroughWalls()
+                            ? String.format("%s | sem A*", enemy.getArchetype().getDisplayName())
+                            : String.format("%s | A*:%.2fms", enemy.getArchetype().getDisplayName(), enemy.getAstarLatencyMs()),
                     centerX, badgeY + 14);
         }
     }
@@ -1275,13 +1439,13 @@ public class Renderer {
         double boxX = centerX - boxW / 2.0;
         // Evita sobreposição com o cabeçalho superior global invertendo para baixo da hitbox
         double boxY = py - boxH - 8.0;
-        if (boxY < 38.0) {
+        if (boxY < viewY + 38.0) {
             boxY = py + player.getHeight() + 8.0;
         }
 
         // Restringe horizontal e verticalmente dentro das margens visíveis da tela
-        boxX = Math.max(6, Math.min(GameApplication.WIDTH - boxW - 6, boxX));
-        boxY = Math.min(GameApplication.HEIGHT - boxH - 6, boxY);
+        boxX = Math.max(viewX + 6, Math.min(viewX + GameApplication.WIDTH - boxW - 6, boxX));
+        boxY = Math.min(viewY + GameApplication.HEIGHT - boxH - 6, boxY);
 
         gc.setFill(Color.web("#0b090a", 0.88));
         gc.fillRoundRect(boxX, boxY, boxW, boxH, 6, 6);
@@ -1344,8 +1508,8 @@ public class Renderer {
         // Coluna central: FPS protegido contra divisão por zero caso deltaTime tenda a zero
         int fps = (int) (1.0 / Math.max(0.0001, deltaTime));
         gc.setFill(Color.web("#e0e1dd"));
-        gc.fillText(String.format("FPS: %d | Delta: %.3fs | Agentes IA: %d/3 Ativos",
-                fps, deltaTime, world.getEnemies().size()), 260, 20);
+        gc.fillText(String.format("FPS: %d | Delta: %.3fs | Agentes IA: %d/%d Ativos",
+                fps, deltaTime, world.getEnemies().size(), world.getEnemiesSpawned()), 260, 20);
 
         // Coluna direita: referência rápida de comandos interativos
         gc.setFill(Color.web("#ced4da"));

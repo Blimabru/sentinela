@@ -81,6 +81,10 @@ public class Player {
     private double healFxTimer = 0.0;
     private double hurtTimer = 0.0;
 
+    // Animação de caminhada do sprite: avança só enquanto o Paladino se move (mais rápido quanto maior a velocidade)
+    private double walkTimer = 0.0;
+    private boolean moving = false;
+
     /**
      * Instancia o jogador nas coordenadas lógicas fornecidas.
      *
@@ -176,6 +180,10 @@ public class Player {
         }
 
         this.currentSpeed = Math.hypot(velocityX, velocityY);
+        this.moving = currentSpeed > 5.0;
+        if (moving) {
+            walkTimer += deltaTime * currentSpeed * 0.045;
+        }
 
         // --- Resolução de Colisão AABB com Eixos Desacoplados ---
         // Testar Y e X separadamente permite que o jogador deslize suavemente ao longo de uma parede
@@ -415,6 +423,16 @@ public class Player {
         swingTimer = Math.max(0.0, swingTimer - deltaTime);
         healFxTimer = Math.max(0.0, healFxTimer - deltaTime);
         hurtTimer = Math.max(0.0, hurtTimer - deltaTime);
+    }
+
+    /** @return {@code true} se o Paladino está andando neste quadro (anima as pernas do sprite). */
+    public boolean isMoving() {
+        return moving;
+    }
+
+    /** @return Acumulador de passos: a parte inteira indica o passo atual do ciclo de caminhada. */
+    public double getWalkTimer() {
+        return walkTimer;
     }
 
     /** @return Direção cardeal para a qual o Paladino está mirando. */
