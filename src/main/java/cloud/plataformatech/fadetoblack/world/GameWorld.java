@@ -1,8 +1,10 @@
 package cloud.plataformatech.fadetoblack.world;
 
+import cloud.plataformatech.fadetoblack.app.GameApplication;
 import cloud.plataformatech.fadetoblack.entity.Direction;
 import cloud.plataformatech.fadetoblack.entity.Enemy;
 import cloud.plataformatech.fadetoblack.entity.EnemyArchetype;
+import cloud.plataformatech.fadetoblack.entity.Fireball;
 import cloud.plataformatech.fadetoblack.entity.Player;
 import cloud.plataformatech.fadetoblack.entity.Projectile;
 import cloud.plataformatech.fadetoblack.input.InputManager;
@@ -29,8 +31,17 @@ public class GameWorld {
     // Matriz do mapa corrente com bioma, terrenos, obstáculos e portais
     private final TileMap tileMap;
 
+    // Câmera: canto superior esquerdo da janela de 800x600 sobre o mapa (inteiros, para pixels nítidos).
+    // Só rola em mapas maiores que a tela (ex.: Masmorra 40x30); nos demais fica em (0, 0).
+    private double cameraX = 0.0;
+    private double cameraY = 0.0;
+    // Quantos inimigos o bioma atual criou (a lista diminui conforme eles morrem)
+    private int enemiesSpawned = 0;
+
     // Raios de Luz em voo
     private final List<Projectile> projectiles = new ArrayList<>();
+    // Bolas de Fogo lançadas pelos Demônios
+    private final List<Fireball> fireballs = new ArrayList<>();
 
     // Travas edge-trigger: uma ação por pressionamento de ESPAÇO (portões), Q (cura) e E (Raio de Luz)
     private boolean spaceKeyWasPressed = false;
@@ -48,6 +59,7 @@ public class GameWorld {
         this.tileMap = new TileMap(MapType.DUNGEON);
         this.player = new Player(4 * TileMap.TILE_SIZE, 4 * TileMap.TILE_SIZE);
         spawnEnemiesForMap(MapType.DUNGEON);
+        updateCamera();
     }
 
     /**
@@ -58,22 +70,16 @@ public class GameWorld {
      */
     private void spawnEnemiesForMap(MapType mapType) {
         enemies.clear();
+        enemiesSpawned = 0;
 
         switch (mapType) {
-            case DUNGEON -> {
-                // Demônio no quadrante inferior direito (pressiona pelo corredor sul com lama)
-                enemies.add(new Enemy(EnemyArchetype.DEMON, 17 * TileMap.TILE_SIZE, 12 * TileMap.TILE_SIZE, tileMap));
-                // Morcego no quadrante superior direito (sobrevoa região nordeste com piche)
-                enemies.add(new Enemy(EnemyArchetype.BAT, 16 * TileMap.TILE_SIZE, 2 * TileMap.TILE_SIZE, tileMap));
-                // Espírito no corredor inferior esquerdo (atravessa piche sem penalidade)
-                enemies.add(new Enemy(EnemyArchetype.GHOST, 2 * TileMap.TILE_SIZE, 12 * TileMap.TILE_SIZE, tileMap));
-            }
+            case DUNGEON -> spawnDungeonEnemies();
             case FOREST -> {
                 // Demônio patrulhando a margem leste do rio
                 enemies.add(new Enemy(EnemyArchetype.DEMON, 16 * TileMap.TILE_SIZE, 12 * TileMap.TILE_SIZE, tileMap));
                 // Morcego sobrevoando a clareira norte
                 enemies.add(new Enemy(EnemyArchetype.BAT, 17 * TileMap.TILE_SIZE, 2 * TileMap.TILE_SIZE, tileMap));
-                // Espírito espreitando próximo à margem central para cruzar a ponte mais próxima
+                // Espírito espreitando próximo à margem central (cruza o rio e as paredes em linha reta)
                 enemies.add(new Enemy(EnemyArchetype.GHOST, 12 * TileMap.TILE_SIZE, 8 * TileMap.TILE_SIZE, tileMap));
             }
             case SNOW -> {
@@ -81,10 +87,56 @@ public class GameWorld {
                 enemies.add(new Enemy(EnemyArchetype.DEMON, 16 * TileMap.TILE_SIZE, 11 * TileMap.TILE_SIZE, tileMap));
                 // Morcego no topo nevado (mitiga parcialmente a neve profunda)
                 enemies.add(new Enemy(EnemyArchetype.BAT, 15 * TileMap.TILE_SIZE, 2 * TileMap.TILE_SIZE, tileMap));
-                // Espírito próximo ao setor sul com neve densa, imune ao atolamento
+                // Espírito próximo ao setor sul com neve densa (imune ao atolamento e às paredes)
                 enemies.add(new Enemy(EnemyArchetype.GHOST, 8 * TileMap.TILE_SIZE, 12 * TileMap.TILE_SIZE, tileMap));
             }
         }
+        enemiesSpawned = enemies.size();
+    }
+
+    // Alcance de detecção (px) por arquétipo na Masmorra: os inimigos vigiam suas salas e só perseguem
+    // quando o Paladino chega perto (o Morcego "ouve" de mais longe; o Demônio é o menos atento).
+    private static final double DEMON_AGGRO = 280.0;
+    private static final double BAT_AGGRO = 360.0;
+    private static final double GHOST_AGGRO = 320.0;
+
+    /**
+     * Posiciona os 16 inimigos da Masmorra (8 Demônios, 4 Morcegos e 4 Espíritos) distribuídos pelas salas:
+     * a sala inicial (A) é tranquila e a dificuldade sobe no salão central (G) e na sala do portal (H).
+     */
+    private void spawnDungeonEnemies() {
+        // A - sala inicial: só um morcego distante, que acorda se o Paladino se aproximar
+        spawn(EnemyArchetype.BAT, 11, 8, 240.0);
+        // B - câmara norte (piche no centro)
+        spawn(EnemyArchetype.DEMON, 23, 8, DEMON_AGGRO);
+        spawn(EnemyArchetype.BAT, 16, 2, BAT_AGGRO);
+        // C - câmara nordeste
+        spawn(EnemyArchetype.GHOST, 36, 7, GHOST_AGGRO);
+        spawn(EnemyArchetype.DEMON, 30, 8, DEMON_AGGRO);
+        // W - ala oeste
+        spawn(EnemyArchetype.DEMON, 7, 18, DEMON_AGGRO);
+        // G - salão central: arena com mais inimigos, o altar e os pilares dão cobertura contra o fogo
+        spawn(EnemyArchetype.DEMON, 15, 14, DEMON_AGGRO);
+        spawn(EnemyArchetype.DEMON, 24, 15, DEMON_AGGRO);
+        spawn(EnemyArchetype.BAT, 22, 12, BAT_AGGRO);
+        spawn(EnemyArchetype.GHOST, 28, 13, GHOST_AGGRO);
+        // E - ala leste
+        spawn(EnemyArchetype.GHOST, 36, 13, GHOST_AGGRO);
+        // D - cripta sudoeste
+        spawn(EnemyArchetype.DEMON, 10, 27, DEMON_AGGRO);
+        // F - pântano sul
+        spawn(EnemyArchetype.GHOST, 20, 23, GHOST_AGGRO);
+        // H - sala do portal: guardas finais
+        spawn(EnemyArchetype.DEMON, 33, 23, DEMON_AGGRO);
+        spawn(EnemyArchetype.DEMON, 36, 27, DEMON_AGGRO);
+        spawn(EnemyArchetype.BAT, 30, 27, BAT_AGGRO);
+    }
+
+    /** Cria um inimigo centralizado no tile (col, row) com o alcance de detecção informado. */
+    private void spawn(EnemyArchetype archetype, int col, int row, double aggroRange) {
+        double offset = (TileMap.TILE_SIZE - 32.0) / 2.0;
+        enemies.add(new Enemy(archetype, col * TileMap.TILE_SIZE + offset, row * TileMap.TILE_SIZE + offset,
+                tileMap, aggroRange));
     }
 
     /**
@@ -99,10 +151,12 @@ public class GameWorld {
     public void changeMap(MapType newMap, int targetCol, int targetRow) {
         tileMap.loadMap(newMap);
         projectiles.clear();
+        fireballs.clear();
         player.setPosition(targetCol * TileMap.TILE_SIZE, targetRow * TileMap.TILE_SIZE);
         // Evita disparo em cascata caso o ponto de chegada fique próximo a outro portal
         player.triggerPortalCooldown();
         spawnEnemiesForMap(newMap);
+        updateCamera();
         setNotification("Entrando em: " + newMap.getTitle());
     }
 
@@ -122,6 +176,7 @@ public class GameWorld {
 
         // 2. Processa movimentação, física de terreno e colisões AABB do protagonista
         player.update(deltaTime, input, tileMap);
+        updateCamera();
 
         // 3. Detecta acionamento manual de obstáculo próximo via borda de subida em [ESPAÇO]
         boolean spacePressed = input.isActionPressed(Action.INTERACT);
@@ -147,13 +202,33 @@ public class GameWorld {
         // força o replanejamento imediato do A* antes mesmo de vencer o timer do arquétipo
         for (Enemy enemy : enemies) {
             if (obstacleStateChanged) {
-                enemy.recalculatePath(player.getX(), player.getY());
+                enemy.requestReplan();
             }
             enemy.update(deltaTime, player.getX(), player.getY());
         }
 
+        // 5b. Bolas de Fogo: recolhe as recém-conjuradas e avança todas (podem ferir o Paladino)
+        updateFireballs(deltaTime);
+
         // 6. Contato com inimigos causa dano ao Paladino; se a vida zerar, ele desperta no início do bioma
         resolveEnemyContact();
+    }
+
+    /**
+     * Recolhe as Bolas de Fogo criadas pelos Demônios neste quadro e simula as que já estão em voo.
+     * Acertar o Paladino aplica {@link Fireball#DAMAGE} (respeitando a imunidade pós-dano).
+     */
+    private void updateFireballs(double deltaTime) {
+        for (Enemy enemy : enemies) {
+            Fireball shot = enemy.pollFireball();
+            if (shot != null) {
+                fireballs.add(shot);
+            }
+        }
+        for (Fireball fireball : fireballs) {
+            fireball.update(deltaTime, tileMap, player);
+        }
+        fireballs.removeIf(f -> !f.isAlive());
     }
 
     /**
@@ -191,8 +266,8 @@ public class GameWorld {
 
         // A mira segue o cursor continuamente, travada nas quatro direções
         Direction aim = Direction.fromVector(
-                input.getMouseX() - player.getCenterX(),
-                input.getMouseY() - player.getCenterY());
+                input.getMouseX() + cameraX - player.getCenterX(),
+                input.getMouseY() + cameraY - player.getCenterY());
         player.setFacing(aim);
 
         // Golpe corpo a corpo: concede Fé apenas por inimigo atingido
@@ -256,6 +331,41 @@ public class GameWorld {
     }
 
     /**
+     * Centraliza a câmera no Paladino sem sair dos limites do mapa. Em mapas do tamanho da tela
+     * (ou menores) a câmera fica parada em (0, 0).
+     */
+    private void updateCamera() {
+        double maxX = Math.max(0.0, tileMap.getCols() * TileMap.TILE_SIZE - (double) GameApplication.WIDTH);
+        double maxY = Math.max(0.0, tileMap.getRows() * TileMap.TILE_SIZE - (double) GameApplication.HEIGHT);
+        cameraX = Math.round(Math.max(0.0, Math.min(maxX, player.getCenterX() - GameApplication.WIDTH / 2.0)));
+        cameraY = Math.round(Math.max(0.0, Math.min(maxY, player.getCenterY() - GameApplication.HEIGHT / 2.0)));
+    }
+
+    /** @return Posição X (mundo) do canto esquerdo da área visível. */
+    public double getCameraX() {
+        return cameraX;
+    }
+
+    /** @return Posição Y (mundo) do canto superior da área visível. */
+    public double getCameraY() {
+        return cameraY;
+    }
+
+    /** @return Quantos inimigos o bioma atual criou (inclui os já derrotados). */
+    public int getEnemiesSpawned() {
+        return enemiesSpawned;
+    }
+
+    /**
+     * Retorna as Bolas de Fogo inimigas em voo.
+     *
+     * @return Lista dos projéteis inimigos ativos.
+     */
+    public List<Fireball> getFireballs() {
+        return fireballs;
+    }
+
+    /**
      * Retorna os Raios de Luz em voo.
      *
      * @return Lista dos projéteis ativos.
@@ -282,7 +392,7 @@ public class GameWorld {
                 setNotification(obs.getType().getLabel() + " " + (obs.isOpen() ? "ABERTO" : "FECHADO") + " manualmente!");
                 // Replaneja todas as rotas no mesmo quadro para demonstração instantânea do A* reativo
                 for (Enemy enemy : enemies) {
-                    enemy.recalculatePath(player.getX(), player.getY());
+                    enemy.requestReplan();
                 }
                 break;
             }

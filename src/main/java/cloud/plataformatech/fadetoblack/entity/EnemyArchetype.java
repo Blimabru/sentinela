@@ -13,7 +13,10 @@ import javafx.scene.paint.Color;
  */
 public enum EnemyArchetype {
 
-    /** Combatente terrestre robusto: sofre atrito integral dos terrenos e acelera em combate próximo. */
+    /**
+     * Combatente terrestre robusto: sofre atrito integral dos terrenos, acelera em combate próximo e
+     * conjura Bolas de Fogo à distância quando enxerga o Paladino.
+     */
     DEMON(
             "Demônio",
             "Bruiser Pesado",
@@ -23,17 +26,23 @@ public enum EnemyArchetype {
             0.35
     ),
 
-    /** Batedor alado de alta velocidade: mitiga pela metade a penalidade de terrenos viscosos. */
+    /**
+     * Batedor alado muito veloz (mais rápido que o Paladino, que corre a 200 px/s): mitiga pela metade a
+     * penalidade de terrenos viscosos e dá botes rasantes ainda mais rápidos quando chega perto.
+     */
     BAT(
             "Morcego",
             "Predador Alado",
-            135.0,
+            250.0,
             Color.web("#7b2cbf"),
             Color.web("#c77dff"),
-            0.28
+            0.18
     ),
 
-    /** Espectro levitante: trata terrenos difíceis com custo unitário e ignora atrito de solo. */
+    /**
+     * Espectro levitante: ignora atrito de solo e ATRAVESSA PAREDES — não usa A*, flutua em linha reta
+     * até o Paladino por cima de qualquer obstáculo do cenário.
+     */
     GHOST(
             "Espírito",
             "Espectro Flutuante",
@@ -100,6 +109,24 @@ public enum EnemyArchetype {
             // Espírito é imune a atolamento e neve profunda por levitação contínua
             case GHOST -> 1.0;
         };
+    }
+
+    /**
+     * Indica se o arquétipo ignora paredes, portões e pontes fechadas (só o Espírito).
+     *
+     * @return {@code true} se a entidade se move em linha reta sem colisão com o cenário.
+     */
+    public boolean canPhaseThroughWalls() {
+        return this == GHOST;
+    }
+
+    /**
+     * Indica se o arquétipo ataca à distância com Bolas de Fogo (só o Demônio).
+     *
+     * @return {@code true} se a entidade pode conjurar {@link Fireball}.
+     */
+    public boolean canShootFireballs() {
+        return this == DEMON;
     }
 
     /**

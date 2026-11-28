@@ -59,6 +59,10 @@ public class InputManager {
     private double mouseY = GameApplication.HEIGHT / 2.0;
     private boolean primaryDown;
     private boolean primaryPending;
+    // Clique para os menus (consumido pelo GameEngine a cada quadro) e trava que impede que o clique
+    // usado para escolher uma opção de menu também vire um golpe quando o jogo começa
+    private boolean menuClickPending;
+    private boolean ignoreAttackUntilRelease;
 
     /**
      * Registra manipuladores de eventos na cena gráfica para manter o conjunto de teclas ativas
@@ -101,11 +105,13 @@ public class InputManager {
             if (e.getButton() == MouseButton.PRIMARY) {
                 primaryDown = true;
                 primaryPending = true;
+                menuClickPending = true;
             }
         });
         canvas.setOnMouseReleased(e -> {
             if (e.getButton() == MouseButton.PRIMARY) {
                 primaryDown = false;
+                ignoreAttackUntilRelease = false;
             }
         });
     }
@@ -123,7 +129,30 @@ public class InputManager {
         return mouseY;
     }
 
+    /**
+     * Informa (uma única vez) se houve um clique com o botão primário desde a última chamada.
+     * Usado pelos menus.
+     */
+    public boolean consumeMenuClick() {
+        boolean clicked = menuClickPending;
+        menuClickPending = false;
+        return clicked;
+    }
+
+    /**
+     * Impede que o clique em andamento seja tratado como ataque (o botão precisa ser solto antes).
+     * Chamado quando um clique escolhe uma opção de menu.
+     */
+    public void swallowCurrentClick() {
+        primaryPending = false;
+        ignoreAttackUntilRelease = primaryDown;
+    }
+
     public boolean consumeAttackRequest() {
+        if (ignoreAttackUntilRelease) {
+            primaryPending = false;
+            return false;
+        }
         boolean requested = primaryPending || primaryDown;
         primaryPending = false;
         return requested;

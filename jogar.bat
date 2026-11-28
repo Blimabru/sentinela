@@ -17,22 +17,25 @@ echo.
 :: ── 1. Resolução do Artefato Executável e Compilação Sob Demanda ──────────────
 :: Prioriza o JAR já empacotado na raiz; em seguida verifica a pasta 'target\'
 :: produzida pelo Maven e, se ambos inexistirem, executa 'mvnw.cmd package'.
-set JAR_FILE=fade-to-black.jar
-if not exist "%JAR_FILE%" (
-    if exist "target\fade-to-black.jar" (
-        set JAR_FILE=target\fade-to-black.jar
-    ) else (
-        echo [!] O executavel fade-to-black.jar nao foi encontrado.
-        echo [*] Compilando e gerando o pacote standalone...
-        :: 'call' é obrigatório em scripts Batch para retornar o controle após mvnw.cmd;
-        :: '-DskipTests' agiliza a inicialização final para o usuário.
-        call .\mvnw.cmd package -DskipTests
-        if errorlevel 1 (
-            echo [ERRO] Falha ao compilar o projeto. Verifique o Java 17+.
-            pause
-            exit /b 1
-        )
-        set JAR_FILE=target\fade-to-black.jar
+:: Quando o codigo-fonte esta presente (src\), o jogo e SEMPRE recompilado antes de abrir. Sem isso, um
+:: 'fade-to-black.jar' antigo (gerado antes das ultimas mudancas) seria executado e o jogo abriria na
+:: versao velha, sem os sprites e comportamentos novos. Sem src\ (so o JAR), usa o JAR existente.
+if exist "src\" (
+    echo [*] Compilando a versao mais recente do jogo...
+    rem call e obrigatorio em scripts Batch para voltar o controle apos mvnw.cmd
+    call .\mvnw.cmd package -DskipTests -q
+    if errorlevel 1 (
+        echo [ERRO] Falha ao compilar o projeto. Verifique o Java 17+.
+        pause
+        exit /b 1
+    )
+    set JAR_FILE=target\fade-to-black.jar
+) else (
+    set JAR_FILE=fade-to-black.jar
+    if not exist "%JAR_FILE%" (
+        echo [ERRO] fade-to-black.jar nao encontrado e nao ha codigo-fonte para compilar.
+        pause
+        exit /b 1
     )
 )
 
