@@ -6,7 +6,9 @@ import javafx.scene.canvas.Canvas;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
+import java.util.EnumMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -19,16 +21,44 @@ import java.util.Set;
  */
 public class InputManager {
 
+    public enum Action {
+        MOVE_UP("Mover para cima", KeyCode.W),
+        MOVE_DOWN("Mover para baixo", KeyCode.S),
+        MOVE_LEFT("Mover para esquerda", KeyCode.A),
+        MOVE_RIGHT("Mover para direita", KeyCode.D),
+        INTERACT("Acionar mecanismos", KeyCode.SPACE),
+        HUD("Alternar telemetria", KeyCode.H),
+        CHANGE_BIOME("Trocar de bioma", KeyCode.T),
+        PAUSE("Pausar jogo", KeyCode.ESCAPE),
+        HEAL("Lançar cura", KeyCode.Q),
+        LIGHT_BOLT("Lançar Raio de Luz", KeyCode.E);
+
+        private final String label;
+        private final KeyCode defaultKey;
+
+        Action(String label, KeyCode defaultKey) {
+            this.label = label;
+            this.defaultKey = defaultKey;
+        }
+
+        public String getLabel() {
+            return label;
+        }
+
+        public KeyCode getDefaultKey() {
+            return defaultKey;
+        }
+    }
+
     // Utiliza HashSet pela busca em tempo constante médio O(1) a cada quadro e por eliminar
     // duplicatas automaticamente caso o sistema operacional emita eventos repetidos enquanto segurada
     private final Set<KeyCode> activeKeys = new HashSet<>();
-
-    // Posição do cursor em coordenadas lógicas (800x600), independente da escala do Canvas
+    private final Map<Action, KeyCode> bindings = new EnumMap<>(Action.class);
+    private KeyCode lastPressedKey;
     private double mouseX = GameApplication.WIDTH / 2.0;
     private double mouseY = GameApplication.HEIGHT / 2.0;
-    // Botão esquerdo segurado e clique pendente (evita perder cliques mais curtos que um quadro)
-    private boolean primaryDown = false;
-    private boolean primaryPending = false;
+    private boolean primaryDown;
+    private boolean primaryPending;
 
     /**
      * Registra manipuladores de eventos na cena gráfica para manter o conjunto de teclas ativas
@@ -37,8 +67,16 @@ public class InputManager {
      * @param scene Cena JavaFX alvo cujo foco captura as interações de teclado.
      */
     public InputManager(Scene scene) {
+        for (Action action : Action.values()) {
+            bindings.put(action, action.getDefaultKey());
+        }
+
         // Insere o código da tecla no conjunto imediatamente ao evento de pressionamento
-        scene.setOnKeyPressed(e -> activeKeys.add(e.getCode()));
+        scene.setOnKeyPressed(e -> {
+            if (activeKeys.add(e.getCode())) {
+                lastPressedKey = e.getCode();
+            }
+        });
 
         // Remove o código da tecla no momento da soltura, encerrando o estado contínuo
         scene.setOnKeyReleased(e -> activeKeys.remove(e.getCode()));
@@ -55,11 +93,6 @@ public class InputManager {
         return activeKeys.contains(code);
     }
 
-    /**
-     * Passa a monitorar o mouse sobre o Canvas, convertendo pixels da tela em coordenadas lógicas.
-     *
-     * @param canvas Superfície de desenho cujo tamanho físico define a escala atual.
-     */
     public void attachMouse(Canvas canvas) {
         canvas.setOnMouseMoved(e -> updateMouse(canvas, e));
         canvas.setOnMouseDragged(e -> updateMouse(canvas, e));
@@ -82,22 +115,52 @@ public class InputManager {
         mouseY = e.getY() / (canvas.getHeight() / GameApplication.HEIGHT);
     }
 
-    /** @return Coordenada X lógica do cursor. */
     public double getMouseX() {
         return mouseX;
     }
 
-    /** @return Coordenada Y lógica do cursor. */
     public double getMouseY() {
         return mouseY;
     }
 
-    /**
-     * Informa se há pedido de ataque (clique novo ou botão esquerdo segurado) e consome o clique.
-     */
     public boolean consumeAttackRequest() {
         boolean requested = primaryPending || primaryDown;
         primaryPending = false;
         return requested;
+    }
+
+    public boolean isActionPressed(Action action) {
+        return isKeyPressed(bindings.get(action));
+    }
+
+    public KeyCode getBinding(Action action) {
+        return bindings.get(action);
+    }
+
+    public boolean tryRebind(Action action, KeyCode key) {
+        if (key == KeyCode.ESCAPE || key == KeyCode.ENTER
+                || (key == KeyCode.SPACE && action != Action.INTERACT)
+                || key == KeyCode.TAB || key == KeyCode.UP || key == KeyCode.DOWN
+                || key == KeyCode.LEFT || key == KeyCode.RIGHT || key == KeyCode.SHIFT
+                || key == KeyCode.CONTROL || key == KeyCode.ALT || key == KeyCode.META) {
+            return false;
+        }
+        for (Map.Entry<Action, KeyCode> binding : bindings.entrySet()) {
+            if (binding.getKey() != action && binding.getValue() == key) {
+                return false;
+            }
+        }
+        bindings.put(action, key);
+        return true;
+    }
+
+    public KeyCode consumeLastPressedKey() {
+        KeyCode key = lastPressedKey;
+        lastPressedKey = null;
+        return key;
+    }
+
+    public void clearPendingKeyPress() {
+        lastPressedKey = null;
     }
 }

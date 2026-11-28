@@ -1,6 +1,7 @@
 package cloud.plataformatech.fadetoblack.core;
 
 import cloud.plataformatech.fadetoblack.input.InputManager;
+import cloud.plataformatech.fadetoblack.input.InputManager.Action;
 import cloud.plataformatech.fadetoblack.rendering.Renderer;
 import cloud.plataformatech.fadetoblack.util.ScreenshotUtil;
 import cloud.plataformatech.fadetoblack.world.GameWorld;
@@ -9,6 +10,7 @@ import javafx.animation.AnimationTimer;
 import javafx.scene.Scene;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.input.KeyCode;
+import javafx.application.Platform;
 
 /**
  * Núcleo de execução temporal (Game Loop) da aplicação, estruturado sobre {@link AnimationTimer}.
@@ -37,6 +39,23 @@ public class GameEngine extends AnimationTimer {
     private boolean hKeyWasPressed = false;
     private boolean tKeyWasPressed = false;
     private boolean f12KeyWasPressed = false;
+    private boolean pauseKeyWasPressed = false;
+    private boolean escapeKeyWasPressed = false;
+    private boolean upKeyWasPressed = false;
+    private boolean downKeyWasPressed = false;
+    private boolean enterKeyWasPressed = false;
+
+    private boolean gameStarted = false;
+    private boolean settingsOpen = false;
+    private boolean settingsFromPause = false;
+    private boolean awaitingBinding = false;
+    private String settingsMessage = "";
+    private int settingsSelectedIndex = 0;
+    private int mainMenuSelectedIndex = 0;
+    private boolean paused = false;
+    private int pauseMenuSelectedIndex = 0;
+    private Runnable exitAction = () -> Platform.exit();
+    private Runnable focusCanvasAction = () -> { };
 
     /**
      * Instancia o motor acoplando entrada, domínio de simulação e renderizador gráfico.
@@ -45,10 +64,21 @@ public class GameEngine extends AnimationTimer {
      * @param canvas Superfície 2D onde todos os quadros serão desenhados pelo {@link Renderer}.
      */
     public GameEngine(Scene scene, Canvas canvas) {
+        this(scene, canvas, () -> Platform.exit());
+    }
+
+    public GameEngine(Scene scene, Canvas canvas, Runnable exitAction) {
+        this(scene, canvas, exitAction, () -> { });
+    }
+
+    public GameEngine(Scene scene, Canvas canvas, Runnable exitAction, Runnable focusCanvasAction) {
         this.canvas = canvas;
         this.inputManager = new InputManager(scene);
+        this.inputManager.attachMouse(canvas);
         this.gameWorld = new GameWorld();
         this.renderer = new Renderer(canvas.getGraphicsContext2D());
+        this.exitAction = exitAction;
+        this.focusCanvasAction = focusCanvasAction;
     }
 
     /**
@@ -75,14 +105,183 @@ public class GameEngine extends AnimationTimer {
             deltaTime = 0.1;
         }
 
-        // Processa comandos de inspeção antes de atualizar o mundo
-        handleDebugShortcuts();
+        if (settingsOpen) {
+            handleSettingsMenu();
+        } else if (!gameStarted) {
+            handleMainMenu();
+        } else {
+            // Processa o menu de pausa antes das demais entradas.
+            handlePauseMenu();
+        }
 
-        // 1. Etapa Lógica: movimentação física, colisões, ciclo de obstáculos e buscas A*
-        update(deltaTime);
+        if (gameStarted && !paused) {
+            // Processa comandos de inspeção antes de atualizar o mundo
+            handleDebugShortcuts();
+
+            // 1. Etapa Lógica: movimentação física, colisões, ciclo de obstáculos e buscas A*
+            update(deltaTime);
+        }
 
         // 2. Etapa Visual: rasterização do quadro atualizado e dos painéis de telemetria
         render(deltaTime);
+    }
+
+    private void handleMainMenu() {
+        navigateMenu(3);
+        boolean enterPressed = isConfirmPressed();
+        if (enterPressed && !enterKeyWasPressed) {
+            switch (mainMenuSelectedIndex) {
+                case 0 -> {
+                    focusCanvasAction.run();
+                    gameStarted = true;
+                }
+                case 1 -> openSettings(false);
+                case 2 -> exitAction.run();
+                default -> throw new IllegalStateException("Opção de menu inicial inválida.");
+            }
+        }
+        enterKeyWasPressed = enterPressed;
+    }
+
+    private void handlePauseMenu() {
+        boolean pausePressed = inputManager.isActionPressed(Action.PAUSE)
+                || (paused && inputManager.isKeyPressed(KeyCode.ESCAPE));
+        if (pausePressed && !pauseKeyWasPressed) {
+            paused = !paused;
+            pauseMenuSelectedIndex = 0;
+        }
+        pauseKeyWasPressed = pausePressed;
+
+        if (!paused) {
+            upKeyWasPressed = false;
+            downKeyWasPressed = false;
+            enterKeyWasPressed = false;
+            return;
+        }
+
+        navigateMenu(5);
+        boolean enterPressed = isConfirmPressed();
+        if (enterPressed && !enterKeyWasPressed) {
+            switch (pauseMenuSelectedIndex) {
+                case 0 -> paused = false;
+                case 1 -> {
+                    gameWorld.changeMap(MapType.DUNGEON, 4, 4);
+                    paused = false;
+                }
+                case 2 -> openSettings(true);
+                case 3 -> {
+                    gameStarted = false;
+                    paused = false;
+                    mainMenuSelectedIndex = 0;
+                    focusCanvasAction.run();
+                }
+                case 4 -> exitAction.run();
+                default -> throw new IllegalStateException("Opção de pausa inválida.");
+            }
+        }
+        enterKeyWasPressed = enterPressed;
+    }
+
+    private void handleSettingsMenu() {
+        if (awaitingBinding) {
+            KeyCode pressedKey = inputManager.consumeLastPressedKey();
+            if (pressedKey == KeyCode.ESCAPE) {
+                awaitingBinding = false;
+                settingsMessage = "Alteração cancelada.";
+                escapeKeyWasPressed = true;
+            } else if (pressedKey != null) {
+                Action action = Action.values()[settingsSelectedIndex];
+                if (inputManager.tryRebind(action, pressedKey)) {
+                    settingsMessage = action.getLabel() + ": " + pressedKey.getName();
+                } else {
+                    settingsMessage = "Tecla indisponível ou já está em uso.";
+                }
+                awaitingBinding = false;
+            }
+            upKeyWasPressed = isMenuUpPressed();
+            downKeyWasPressed = isMenuDownPressed();
+            return;
+        }
+
+        navigateMenu(Action.values().length + 2);
+        boolean escapePressed = inputManager.isKeyPressed(KeyCode.ESCAPE);
+        boolean enterPressed = isConfirmPressed();
+        if (escapePressed && !escapeKeyWasPressed) {
+            closeSettings();
+        } else if (enterPressed && !enterKeyWasPressed) {
+            if (settingsSelectedIndex < Action.values().length) {
+                awaitingBinding = true;
+                settingsMessage = "Pressione a nova tecla (Esc cancela).";
+                inputManager.clearPendingKeyPress();
+            } else if (settingsSelectedIndex == Action.values().length) {
+                renderer.cycleHudDetailLevel();
+            } else {
+                closeSettings();
+            }
+        }
+        escapeKeyWasPressed = escapePressed;
+        enterKeyWasPressed = enterPressed;
+    }
+
+    private void openSettings(boolean fromPause) {
+        settingsOpen = true;
+        settingsFromPause = fromPause;
+        settingsSelectedIndex = Action.values().length + 1;
+        settingsMessage = "";
+        awaitingBinding = false;
+        inputManager.clearPendingKeyPress();
+    }
+
+    private void closeSettings() {
+        settingsOpen = false;
+        awaitingBinding = false;
+        settingsMessage = "";
+        pauseKeyWasPressed = inputManager.isActionPressed(Action.PAUSE)
+                || (paused && inputManager.isKeyPressed(KeyCode.ESCAPE));
+        escapeKeyWasPressed = true;
+        enterKeyWasPressed = true;
+    }
+
+    private void navigateMenu(int optionCount) {
+        boolean upPressed = isMenuUpPressed();
+        if (upPressed && !upKeyWasPressed) {
+            int selectedIndex = settingsOpen ? settingsSelectedIndex
+                    : gameStarted ? pauseMenuSelectedIndex : mainMenuSelectedIndex;
+            selectedIndex = (selectedIndex + optionCount - 1) % optionCount;
+            setSelectedIndex(selectedIndex);
+        }
+        upKeyWasPressed = upPressed;
+
+        boolean downPressed = isMenuDownPressed();
+        if (downPressed && !downKeyWasPressed) {
+            int selectedIndex = settingsOpen ? settingsSelectedIndex
+                    : gameStarted ? pauseMenuSelectedIndex : mainMenuSelectedIndex;
+            selectedIndex = (selectedIndex + 1) % optionCount;
+            setSelectedIndex(selectedIndex);
+        }
+        downKeyWasPressed = downPressed;
+    }
+
+    private boolean isMenuUpPressed() {
+        return inputManager.isKeyPressed(KeyCode.UP) || inputManager.isActionPressed(Action.MOVE_UP);
+    }
+
+    private boolean isMenuDownPressed() {
+        return inputManager.isKeyPressed(KeyCode.DOWN) || inputManager.isActionPressed(Action.MOVE_DOWN);
+    }
+
+    private void setSelectedIndex(int index) {
+        if (settingsOpen) {
+            settingsSelectedIndex = index;
+        } else if (gameStarted && paused) {
+            pauseMenuSelectedIndex = index;
+        } else {
+            mainMenuSelectedIndex = index;
+        }
+    }
+
+    private boolean isConfirmPressed() {
+        return inputManager.isKeyPressed(KeyCode.ENTER) || inputManager.isKeyPressed(KeyCode.SPACE);
     }
 
     /**
@@ -91,7 +290,7 @@ public class GameEngine extends AnimationTimer {
      */
     private void handleDebugShortcuts() {
         // [H] - Alterna ciclicamente o nível de detalhe dos painéis de telemetria overhead (0 -> 1 -> 2)
-        boolean hPressed = inputManager.isKeyPressed(KeyCode.H);
+        boolean hPressed = inputManager.isActionPressed(Action.HUD);
         if (hPressed && !hKeyWasPressed) {
             renderer.cycleHudDetailLevel();
             gameWorld.setNotification("Modo de HUD Overhead alternado");
@@ -99,7 +298,7 @@ public class GameEngine extends AnimationTimer {
         hKeyWasPressed = hPressed;
 
         // [T] - Percorre os três biomas do projeto para testes rápidos sem cruzar portais
-        boolean tPressed = inputManager.isKeyPressed(KeyCode.T);
+        boolean tPressed = inputManager.isActionPressed(Action.CHANGE_BIOME);
         if (tPressed && !tKeyWasPressed) {
             MapType current = gameWorld.getTileMap().getCurrentMapType();
             MapType next = switch (current) {
@@ -132,12 +331,35 @@ public class GameEngine extends AnimationTimer {
     }
 
     /**
+     * Inicia o jogo sem passar pelo menu, utilizado pelo modo automatizado de capturas.
+     */
+    public void startGame() {
+        gameStarted = true;
+    }
+
+    /**
      * Renderiza o estado atual do {@link GameWorld} sobre o {@link Canvas}.
      *
      * @param deltaTime Intervalo do último quadro em segundos, usado na estimativa de FPS da HUD.
      */
     public void render(double deltaTime) {
+        if (!gameStarted) {
+            if (settingsOpen) {
+                renderer.drawSettingsMenu(inputManager, settingsSelectedIndex, awaitingBinding,
+                        settingsMessage, false, renderer.getHudDetailLevel());
+            } else {
+                renderer.drawThemedMainMenu(mainMenuSelectedIndex, inputManager);
+            }
+            return;
+        }
+
         renderer.render(gameWorld, deltaTime);
+        if (settingsOpen) {
+            renderer.drawSettingsMenu(inputManager, settingsSelectedIndex, awaitingBinding,
+                    settingsMessage, settingsFromPause, renderer.getHudDetailLevel());
+        } else if (paused) {
+            renderer.drawThemedPauseMenu(pauseMenuSelectedIndex);
+        }
     }
 
     /**
