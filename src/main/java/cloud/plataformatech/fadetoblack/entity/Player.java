@@ -7,7 +7,7 @@ import cloud.plataformatech.fadetoblack.world.TileMap;
 import javafx.scene.input.KeyCode;
 
 /**
- * Entidade controlada diretamente pelo usuário (O Paladino).
+ * Guerreiro medieval controlado pelo usuário.
  *
  * <p>Implementa física locomotora sensível à natureza do solo (atrito viscoso em lama/piche/neve,
  * conservação inercial exponencial em gelo escorregadio), resolução de colisão por eixos
@@ -27,6 +27,7 @@ public class Player {
     // Vetor de velocidade instantânea utilizado tanto em resposta direta quanto na inércia sobre gelo
     private double velocityX = 0.0;
     private double velocityY = 0.0;
+    private Direction facingDirection = Direction.DOWN;
 
     // Temporizador de imunidade pós-teletransporte (histerese) que impede reentrada imediata em loop de portais
     private double portalCooldownTimer = 0.0;
@@ -37,48 +38,6 @@ public class Player {
     private String currentTerrainName = "Pedra";
     private int currentTerrainCost = 1;
     private String statusEffect = "NORMAL";
-
-    // --- Atributos vitais exibidos na HUD gótica ---
-    // Vida: quando chega a zero o Paladino tomba (reservado para regras de combate futuras)
-    private final double maxHealth = 100.0;
-    private double health = 100.0;
-    // Fé na Luz: funciona como experiência; o Paladino começa desesperançado e a recupera
-    // purgando o mal ou encontrando relíquias, conforme o documento de temática
-    private final double maxFaith = 100.0;
-    private double faith = 0.0;
-
-    // --- Combate: valores de equilíbrio (centralizados para fácil ajuste) ---
-    /** Fé gerada a cada inimigo atingido pelo golpe corpo a corpo. */
-    public static final double FAITH_PER_ATTACK = 20.0;
-    /** Dano do golpe corpo a corpo. */
-    public static final double MELEE_DAMAGE = 25.0;
-    /** Intervalo mínimo entre golpes, em segundos. */
-    public static final double ATTACK_COOLDOWN = 0.40;
-    /** Alcance do golpe além da hitbox, em pixels (curto alcance, ~1 tile). */
-    public static final double MELEE_REACH = 34.0;
-    /** Largura da zona de golpe perpendicular à direção, em pixels. */
-    public static final double MELEE_SPAN = 48.0;
-    /** Custo em Fé da magia de cura [Q]. */
-    public static final double HEAL_COST = 50.0;
-    /** Vida restaurada pela cura. */
-    public static final double HEAL_AMOUNT = 30.0;
-    /** Custo em Fé do Raio de Luz [E]. */
-    public static final double BOLT_COST = 20.0;
-
-    /** Dano que cada inimigo causa ao encostar no Paladino. */
-    public static final double CONTACT_DAMAGE = 20.0;
-    /** Imunidade após levar dano, em segundos (evita perder vida a cada quadro). */
-    public static final double HURT_INVULNERABILITY = 1.0;
-
-    private static final double SWING_TIME = 0.18;
-    private static final double HEAL_FX_TIME = 0.70;
-
-    // Direção atual da mira (definida pelo cursor) e temporizadores de combate/efeitos
-    private Direction facing = Direction.DOWN;
-    private double attackCooldownTimer = 0.0;
-    private double swingTimer = 0.0;
-    private double healFxTimer = 0.0;
-    private double hurtTimer = 0.0;
 
     /**
      * Instancia o jogador nas coordenadas lógicas fornecidas.
@@ -141,12 +100,14 @@ public class Player {
         if (input.isKeyPressed(KeyCode.A) || input.isKeyPressed(KeyCode.LEFT)) inputX -= 1.0;
         if (input.isKeyPressed(KeyCode.D) || input.isKeyPressed(KeyCode.RIGHT)) inputX += 1.0;
 
-        // Normalização vetorial diagonal: sem dividir pela hipotenusa, andar na diagonal somaria
-        // componentes unitários resultando em velocidade sqrt(2) (~41,4%) superior ao limite físico
+        // Movimento estritamente cardinal: ao combinar teclas de eixos diferentes, preserva-se
+        // o eixo da última orientação até o jogador soltar uma das direções.
         if (inputX != 0 && inputY != 0) {
-            double len = Math.hypot(inputX, inputY);
-            inputX /= len;
-            inputY /= len;
+            if (facingDirection == Direction.LEFT || facingDirection == Direction.RIGHT) {
+                inputY = 0.0;
+            } else {
+                inputX = 0.0;
+            }
         }
 
         // --- Modelo Físico Dual: Inércia Contínua (Gelo) vs. Resposta Imediata (Demais Solos) ---
@@ -177,10 +138,10 @@ public class Player {
         this.currentSpeed = Math.hypot(velocityX, velocityY);
 
         // --- Resolução de Colisão AABB com Eixos Desacoplados ---
-        // Testar Y e X separadamente permite que o jogador deslize suavemente ao longo de uma parede
-        // mesmo enquanto segura uma tecla diagonal contra o obstáculo, evitando travamentos secos
         double nextX = this.x + velocityX * deltaTime;
         double nextY = this.y + velocityY * deltaTime;
+        double previousX = this.x;
+        double previousY = this.y;
 
         // Valida deslocamento vertical mantendo X atual constante
         if (!checkCollision(this.x, nextY, tileMap)) {
@@ -195,6 +156,8 @@ public class Player {
         } else {
             this.velocityX = 0;
         }
+
+        facingDirection = Direction.fromVector(this.x - previousX, this.y - previousY, facingDirection);
     }
 
     /**
@@ -272,6 +235,13 @@ public class Player {
     }
 
     /**
+     * Retorna a última direção de movimento ou de olhar do guerreiro.
+     */
+    public Direction getFacingDirection() {
+        return facingDirection;
+    }
+
+    /**
      * Retorna a largura da hitbox do jogador em pixels.
      *
      * @return Largura lógica (32 px).
@@ -341,170 +311,5 @@ public class Player {
      */
     public String getStatusEffect() {
         return statusEffect;
-    }
-
-    // ==========================================================================
-    // VIDA E FÉ (alimentam a HUD temática)
-    // ==========================================================================
-
-    /** @return Pontos de vida atuais, entre 0 e {@link #getMaxHealth()}. */
-    public double getHealth() {
-        return health;
-    }
-
-    /** @return Capacidade máxima de vida. */
-    public double getMaxHealth() {
-        return maxHealth;
-    }
-
-    /** @return Fé na Luz atual, entre 0 e {@link #getMaxFaith()}. */
-    public double getFaith() {
-        return faith;
-    }
-
-    /** @return Capacidade máxima de fé. */
-    public double getMaxFaith() {
-        return maxFaith;
-    }
-
-    /**
-     * Aplica dano ao Paladino, limitando a vida em zero.
-     *
-     * @param amount Pontos de vida a remover (valores negativos são ignorados).
-     */
-    public void takeDamage(double amount) {
-        health = Math.max(0.0, health - Math.max(0.0, amount));
-    }
-
-    /**
-     * Restaura vida, limitada ao máximo.
-     *
-     * @param amount Pontos de vida a recuperar (valores negativos são ignorados).
-     */
-    public void heal(double amount) {
-        health = Math.min(maxHealth, health + Math.max(0.0, amount));
-    }
-
-    /**
-     * Concede Fé na Luz (purgar inimigos, relíquias, altares), limitada ao máximo.
-     *
-     * @param amount Pontos de fé a ganhar (valores negativos são ignorados).
-     */
-    public void gainFaith(double amount) {
-        faith = Math.min(maxFaith, faith + Math.max(0.0, amount));
-    }
-
-    // ==========================================================================
-    // COMBATE
-    // ==========================================================================
-
-    /** @return Centro horizontal da hitbox. */
-    public double getCenterX() {
-        return x + width / 2.0;
-    }
-
-    /** @return Centro vertical da hitbox. */
-    public double getCenterY() {
-        return y + height / 2.0;
-    }
-
-    /** Avança os temporizadores de recarga e de efeitos visuais de combate. */
-    public void tickCombat(double deltaTime) {
-        attackCooldownTimer = Math.max(0.0, attackCooldownTimer - deltaTime);
-        swingTimer = Math.max(0.0, swingTimer - deltaTime);
-        healFxTimer = Math.max(0.0, healFxTimer - deltaTime);
-        hurtTimer = Math.max(0.0, hurtTimer - deltaTime);
-    }
-
-    /** @return Direção cardeal para a qual o Paladino está mirando. */
-    public Direction getFacing() {
-        return facing;
-    }
-
-    /** Atualiza a direção da mira (chamado a cada quadro a partir do cursor). */
-    public void setFacing(Direction direction) {
-        this.facing = direction;
-    }
-
-    /** @return {@code true} se a recarga do golpe terminou. */
-    public boolean canAttack() {
-        return attackCooldownTimer <= 0.0;
-    }
-
-    /** Inicia um golpe: trava a recarga e dispara a animação do corte. */
-    public void beginAttack() {
-        attackCooldownTimer = ATTACK_COOLDOWN;
-        swingTimer = SWING_TIME;
-    }
-
-    /** @return Progresso do corte de 0 a 1, ou -1 se não há golpe em andamento. */
-    public double getSwingProgress() {
-        return swingTimer > 0.0 ? 1.0 - swingTimer / SWING_TIME : -1.0;
-    }
-
-    /** Dispara o efeito visual da cura. */
-    public void triggerHealFx() {
-        healFxTimer = HEAL_FX_TIME;
-    }
-
-    /** @return Progresso do efeito de cura de 0 a 1, ou -1 se inativo. */
-    public double getHealFxProgress() {
-        return healFxTimer > 0.0 ? 1.0 - healFxTimer / HEAL_FX_TIME : -1.0;
-    }
-
-    /**
-     * Gasta Fé se houver saldo suficiente.
-     *
-     * @return {@code true} se o custo foi pago; {@code false} (sem alterar a Fé) se faltou saldo.
-     */
-    public boolean spendFaith(double cost) {
-        if (faith < cost) {
-            return false;
-        }
-        faith -= cost;
-        return true;
-    }
-
-    /**
-     * Retângulo do golpe corpo a corpo na direção atual, colado à hitbox do jogador.
-     *
-     * @return {@code {x, y, largura, altura}} no espaço lógico.
-     */
-    public double[] getMeleeHitbox() {
-        double cx = getCenterX();
-        double cy = getCenterY();
-        return switch (facing) {
-            case RIGHT -> new double[]{x + width, cy - MELEE_SPAN / 2.0, MELEE_REACH, MELEE_SPAN};
-            case LEFT -> new double[]{x - MELEE_REACH, cy - MELEE_SPAN / 2.0, MELEE_REACH, MELEE_SPAN};
-            case UP -> new double[]{cx - MELEE_SPAN / 2.0, y - MELEE_REACH, MELEE_SPAN, MELEE_REACH};
-            case DOWN -> new double[]{cx - MELEE_SPAN / 2.0, y + height, MELEE_SPAN, MELEE_REACH};
-        };
-    }
-
-    /**
-     * Recebe um golpe de inimigo, respeitando a imunidade temporária pós-dano.
-     *
-     * @param amount Dano a aplicar.
-     * @return {@code true} se o dano foi aplicado; {@code false} se estava imune.
-     */
-    public boolean hurt(double amount) {
-        if (hurtTimer > 0.0) {
-            return false;
-        }
-        takeDamage(amount);
-        hurtTimer = HURT_INVULNERABILITY;
-        return true;
-    }
-
-    /** @return Intensidade do brilho de dano, de 1 (recém-ferido) a 0 (sem efeito). */
-    public double getHurtFlash() {
-        return hurtTimer / HURT_INVULNERABILITY;
-    }
-
-    /** Restaura vida total e zera a Fé (usado ao despertar após cair em combate). */
-    public void restoreAfterDeath() {
-        health = maxHealth;
-        faith = 0.0;
-        hurtTimer = HURT_INVULNERABILITY;
     }
 }
