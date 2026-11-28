@@ -103,9 +103,25 @@ public class Enemy {
      * @param tileMap   Mapa de referência para consultas de colisão e navegação.
      */
     public Enemy(EnemyArchetype archetype, double startX, double startY, TileMap tileMap) {
+        this(archetype, startX, startY, tileMap, Double.POSITIVE_INFINITY);
+    }
+
+    /**
+     * Cria um agente que fica vigiando seu ponto de origem e só persegue o Paladino ao detectá-lo.
+     *
+     * @param archetype  Arquétipo biológico e comportamental do inimigo.
+     * @param startX     Posição horizontal inicial (também o ponto de retorno) em pixels.
+     * @param startY     Posição vertical inicial (também o ponto de retorno) em pixels.
+     * @param tileMap    Mapa de referência para consultas de colisão e navegação.
+     * @param aggroRange Distância (px) em que passa a perseguir; {@link Double#POSITIVE_INFINITY} = sempre.
+     */
+    public Enemy(EnemyArchetype archetype, double startX, double startY, TileMap tileMap, double aggroRange) {
         this.archetype = archetype;
         this.x = startX;
         this.y = startY;
+        this.homeX = startX;
+        this.homeY = startY;
+        this.aggroRange = aggroRange;
         this.tileMap = tileMap;
         this.pathfinder = new AStarPathfinder(tileMap);
         this.currentSpeed = archetype.getBaseSpeed();
@@ -211,9 +227,9 @@ public class Enemy {
         // Replanejamento reativo + periódico: força recálculo imediato caso um obstáculo bloqueie os
         // próximos nós antes mesmo de expirar o intervalo periódico do arquétipo
         if (isCurrentPathBlocked()) {
-            recalculatePath(targetX, targetY);
+            recalculatePath(goalX, goalY);
         } else if (pathCalculationTimer >= archetype.getRecalculationDelay()) {
-            recalculatePath(targetX, targetY);
+            recalculatePath(goalX, goalY);
         }
 
         // Converte os waypoints discretos do grafo em movimento vetorial contínuo
@@ -613,5 +629,6 @@ public class Enemy {
     public void takeDamage(double amount) {
         health = Math.max(0.0, health - Math.max(0.0, amount));
         hitFlashTimer = HIT_FLASH_TIME;
+        provoked = true;
     }
 }

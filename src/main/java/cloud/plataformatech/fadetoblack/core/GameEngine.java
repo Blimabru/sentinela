@@ -2,6 +2,7 @@ package cloud.plataformatech.fadetoblack.core;
 
 import cloud.plataformatech.fadetoblack.input.InputManager;
 import cloud.plataformatech.fadetoblack.input.InputManager.Action;
+import cloud.plataformatech.fadetoblack.rendering.MenuLayout;
 import cloud.plataformatech.fadetoblack.rendering.Renderer;
 import cloud.plataformatech.fadetoblack.util.ScreenshotUtil;
 import cloud.plataformatech.fadetoblack.world.GameWorld;
@@ -44,6 +45,13 @@ public class GameEngine extends AnimationTimer {
     private boolean upKeyWasPressed = false;
     private boolean downKeyWasPressed = false;
     private boolean enterKeyWasPressed = false;
+
+    // Mouse nos menus: clique do quadro atual e se o cursor se moveu (só então o hover muda a seleção,
+    // para não brigar com a navegação pelo teclado)
+    private boolean menuClickThisFrame = false;
+    private boolean mouseMovedThisFrame = false;
+    private double lastMouseX = -1;
+    private double lastMouseY = -1;
 
     private boolean gameStarted = false;
     private boolean settingsOpen = false;
@@ -105,6 +113,12 @@ public class GameEngine extends AnimationTimer {
             deltaTime = 0.1;
         }
 
+        // Lê o mouse uma vez por quadro (o clique é descartado se nenhum menu o usar)
+        menuClickThisFrame = inputManager.consumeMenuClick();
+        mouseMovedThisFrame = inputManager.getMouseX() != lastMouseX || inputManager.getMouseY() != lastMouseY;
+        lastMouseX = inputManager.getMouseX();
+        lastMouseY = inputManager.getMouseY();
+
         if (settingsOpen) {
             handleSettingsMenu();
         } else if (!gameStarted) {
@@ -128,8 +142,19 @@ public class GameEngine extends AnimationTimer {
 
     private void handleMainMenu() {
         navigateMenu(3);
+
+        // Mouse: passar o cursor seleciona; clicar confirma
+        int hover = MenuLayout.MAIN.hit(inputManager.getMouseX(), inputManager.getMouseY(), 3);
+        boolean clicked = menuClickThisFrame && hover >= 0;
+        if (hover >= 0 && (mouseMovedThisFrame || clicked)) {
+            mainMenuSelectedIndex = hover;
+        }
+
         boolean enterPressed = isConfirmPressed();
-        if (enterPressed && !enterKeyWasPressed) {
+        if ((enterPressed && !enterKeyWasPressed) || clicked) {
+            if (clicked) {
+                inputManager.swallowCurrentClick();
+            }
             switch (mainMenuSelectedIndex) {
                 case 0 -> {
                     focusCanvasAction.run();
@@ -160,8 +185,19 @@ public class GameEngine extends AnimationTimer {
         }
 
         navigateMenu(5);
+
+        // Mouse: passar o cursor seleciona; clicar confirma
+        int hover = MenuLayout.PAUSE.hit(inputManager.getMouseX(), inputManager.getMouseY(), 5);
+        boolean clicked = menuClickThisFrame && hover >= 0;
+        if (hover >= 0 && (mouseMovedThisFrame || clicked)) {
+            pauseMenuSelectedIndex = hover;
+        }
+
         boolean enterPressed = isConfirmPressed();
-        if (enterPressed && !enterKeyWasPressed) {
+        if ((enterPressed && !enterKeyWasPressed) || clicked) {
+            if (clicked) {
+                inputManager.swallowCurrentClick();
+            }
             switch (pauseMenuSelectedIndex) {
                 case 0 -> paused = false;
                 case 1 -> {
@@ -203,12 +239,24 @@ public class GameEngine extends AnimationTimer {
             return;
         }
 
-        navigateMenu(Action.values().length + 2);
+        int rowCount = Action.values().length + 2;
+        navigateMenu(rowCount);
+
+        // Mouse: passar o cursor seleciona a linha; clicar equivale ao Enter
+        int hover = MenuLayout.SETTINGS.hit(inputManager.getMouseX(), inputManager.getMouseY(), rowCount);
+        boolean clicked = menuClickThisFrame && hover >= 0;
+        if (hover >= 0 && (mouseMovedThisFrame || clicked)) {
+            settingsSelectedIndex = hover;
+        }
+
         boolean escapePressed = inputManager.isKeyPressed(KeyCode.ESCAPE);
         boolean enterPressed = isConfirmPressed();
         if (escapePressed && !escapeKeyWasPressed) {
             closeSettings();
-        } else if (enterPressed && !enterKeyWasPressed) {
+        } else if ((enterPressed && !enterKeyWasPressed) || clicked) {
+            if (clicked) {
+                inputManager.swallowCurrentClick();
+            }
             if (settingsSelectedIndex < Action.values().length) {
                 awaitingBinding = true;
                 settingsMessage = "Pressione a nova tecla (Esc cancela).";

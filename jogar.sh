@@ -18,16 +18,19 @@ echo ""
 # ── 1. Resolução do Artefato Executável e Build Sob Demanda ───────────────────
 # Busca primeiramente na raiz para distribuição portátil, depois no diretório de
 # saída do Maven e, por último, dispara o empacotamento automatizado.
-JAR_FILE="fade-to-black.jar"
-if [ ! -f "$JAR_FILE" ]; then
-    if [ -f "target/fade-to-black.jar" ]; then
-        JAR_FILE="target/fade-to-black.jar"
-    else
-        echo "[!] O executável fade-to-black.jar não foi encontrado."
-        echo "[*] Compilando e gerando o pacote standalone..."
-        # Pula testes unitários para reduzir o tempo de abertura ao jogador final
-        ./mvnw package -DskipTests
-        JAR_FILE="target/fade-to-black.jar"
+# Quando o código-fonte está presente (src/), o jogo é SEMPRE recompilado antes de abrir. Sem isso, um
+# 'fade-to-black.jar' antigo (gerado antes das últimas mudanças) seria executado e o jogo abriria na versão
+# velha, sem os sprites e comportamentos novos. Em distribuições só com o JAR (sem src/) usa-se o JAR existente.
+if [ -d "src" ]; then
+    echo "[*] Compilando a versão mais recente do jogo..."
+    # Pula testes unitários para reduzir o tempo de abertura ao jogador final
+    ./mvnw package -DskipTests -q
+    JAR_FILE="target/fade-to-black.jar"
+else
+    JAR_FILE="fade-to-black.jar"
+    if [ ! -f "$JAR_FILE" ]; then
+        echo "[ERRO] fade-to-black.jar não encontrado e não há código-fonte para compilar."
+        exit 1
     fi
 fi
 

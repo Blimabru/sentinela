@@ -96,8 +96,8 @@ public class GameHud {
             gc.setTextAlign(TextAlignment.RIGHT);
             gc.setFont(Font.font(MONO, FontWeight.NORMAL, 9));
             gc.setFill(BONE);
-            gc.fillText(String.format("FPS: %d | Delta: %.3fs | Agentes IA: %d/3",
-                    fps, deltaTime, world.getEnemies().size()), w - 10, 20);
+            gc.fillText(String.format("FPS: %d | Delta: %.3fs | Agentes IA: %d/%d",
+                    fps, deltaTime, world.getEnemies().size(), world.getEnemiesSpawned()), w - 10, 20);
         }
 
         if (telemetry) {
@@ -105,8 +105,8 @@ public class GameHud {
             gc.setTextAlign(TextAlignment.RIGHT);
             gc.setFont(Font.font(MONO, FontWeight.NORMAL, 9));
             gc.setFill(BONE);
-            gc.fillText(String.format("FPS: %d | Delta: %.3fs | Agentes IA: %d/3",
-                    fps, deltaTime, world.getEnemies().size()), w - 10, 20);
+            gc.fillText(String.format("FPS: %d | Delta: %.3fs | Agentes IA: %d/%d",
+                    fps, deltaTime, world.getEnemies().size(), world.getEnemiesSpawned()), w - 10, 20);
         }
     }
 

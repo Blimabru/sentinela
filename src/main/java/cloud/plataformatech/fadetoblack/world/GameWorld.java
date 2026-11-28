@@ -1,5 +1,6 @@
 package cloud.plataformatech.fadetoblack.world;
 
+import cloud.plataformatech.fadetoblack.app.GameApplication;
 import cloud.plataformatech.fadetoblack.entity.Direction;
 import cloud.plataformatech.fadetoblack.entity.Enemy;
 import cloud.plataformatech.fadetoblack.entity.EnemyArchetype;
@@ -30,6 +31,13 @@ public class GameWorld {
     // Matriz do mapa corrente com bioma, terrenos, obstáculos e portais
     private final TileMap tileMap;
 
+    // Câmera: canto superior esquerdo da janela de 800x600 sobre o mapa (inteiros, para pixels nítidos).
+    // Só rola em mapas maiores que a tela (ex.: Masmorra 40x30); nos demais fica em (0, 0).
+    private double cameraX = 0.0;
+    private double cameraY = 0.0;
+    // Quantos inimigos o bioma atual criou (a lista diminui conforme eles morrem)
+    private int enemiesSpawned = 0;
+
     // Raios de Luz em voo
     private final List<Projectile> projectiles = new ArrayList<>();
     // Bolas de Fogo lançadas pelos Demônios
@@ -51,6 +59,7 @@ public class GameWorld {
         this.tileMap = new TileMap(MapType.DUNGEON);
         this.player = new Player(4 * TileMap.TILE_SIZE, 4 * TileMap.TILE_SIZE);
         spawnEnemiesForMap(MapType.DUNGEON);
+        updateCamera();
     }
 
     /**
@@ -61,6 +70,7 @@ public class GameWorld {
      */
     private void spawnEnemiesForMap(MapType mapType) {
         enemies.clear();
+        enemiesSpawned = 0;
 
         switch (mapType) {
             case DUNGEON -> {
@@ -88,6 +98,52 @@ public class GameWorld {
                 enemies.add(new Enemy(EnemyArchetype.GHOST, 8 * TileMap.TILE_SIZE, 12 * TileMap.TILE_SIZE, tileMap));
             }
         }
+        enemiesSpawned = enemies.size();
+    }
+
+    // Alcance de detecção (px) por arquétipo na Masmorra: os inimigos vigiam suas salas e só perseguem
+    // quando o Paladino chega perto (o Morcego "ouve" de mais longe; o Demônio é o menos atento).
+    private static final double DEMON_AGGRO = 280.0;
+    private static final double BAT_AGGRO = 360.0;
+    private static final double GHOST_AGGRO = 320.0;
+
+    /**
+     * Posiciona os 16 inimigos da Masmorra (8 Demônios, 4 Morcegos e 4 Espíritos) distribuídos pelas salas:
+     * a sala inicial (A) é tranquila e a dificuldade sobe no salão central (G) e na sala do portal (H).
+     */
+    private void spawnDungeonEnemies() {
+        // A - sala inicial: só um morcego distante, que acorda se o Paladino se aproximar
+        spawn(EnemyArchetype.BAT, 11, 8, 240.0);
+        // B - câmara norte (piche no centro)
+        spawn(EnemyArchetype.DEMON, 23, 8, DEMON_AGGRO);
+        spawn(EnemyArchetype.BAT, 16, 2, BAT_AGGRO);
+        // C - câmara nordeste
+        spawn(EnemyArchetype.GHOST, 36, 7, GHOST_AGGRO);
+        spawn(EnemyArchetype.DEMON, 30, 8, DEMON_AGGRO);
+        // W - ala oeste
+        spawn(EnemyArchetype.DEMON, 7, 18, DEMON_AGGRO);
+        // G - salão central: arena com mais inimigos, o altar e os pilares dão cobertura contra o fogo
+        spawn(EnemyArchetype.DEMON, 15, 14, DEMON_AGGRO);
+        spawn(EnemyArchetype.DEMON, 24, 15, DEMON_AGGRO);
+        spawn(EnemyArchetype.BAT, 22, 12, BAT_AGGRO);
+        spawn(EnemyArchetype.GHOST, 28, 13, GHOST_AGGRO);
+        // E - ala leste
+        spawn(EnemyArchetype.GHOST, 36, 13, GHOST_AGGRO);
+        // D - cripta sudoeste
+        spawn(EnemyArchetype.DEMON, 10, 27, DEMON_AGGRO);
+        // F - pântano sul
+        spawn(EnemyArchetype.GHOST, 20, 23, GHOST_AGGRO);
+        // H - sala do portal: guardas finais
+        spawn(EnemyArchetype.DEMON, 33, 23, DEMON_AGGRO);
+        spawn(EnemyArchetype.DEMON, 36, 27, DEMON_AGGRO);
+        spawn(EnemyArchetype.BAT, 30, 27, BAT_AGGRO);
+    }
+
+    /** Cria um inimigo centralizado no tile (col, row) com o alcance de detecção informado. */
+    private void spawn(EnemyArchetype archetype, int col, int row, double aggroRange) {
+        double offset = (TileMap.TILE_SIZE - 32.0) / 2.0;
+        enemies.add(new Enemy(archetype, col * TileMap.TILE_SIZE + offset, row * TileMap.TILE_SIZE + offset,
+                tileMap, aggroRange));
     }
 
     /**
@@ -107,6 +163,7 @@ public class GameWorld {
         // Evita disparo em cascata caso o ponto de chegada fique próximo a outro portal
         player.triggerPortalCooldown();
         spawnEnemiesForMap(newMap);
+        updateCamera();
         setNotification("Entrando em: " + newMap.getTitle());
     }
 
@@ -126,6 +183,7 @@ public class GameWorld {
 
         // 2. Processa movimentação, física de terreno e colisões AABB do protagonista
         player.update(deltaTime, input, tileMap);
+        updateCamera();
 
         // 3. Detecta acionamento manual de obstáculo próximo via borda de subida em [ESPAÇO]
         boolean spacePressed = input.isActionPressed(Action.INTERACT);
@@ -151,7 +209,7 @@ public class GameWorld {
         // força o replanejamento imediato do A* antes mesmo de vencer o timer do arquétipo
         for (Enemy enemy : enemies) {
             if (obstacleStateChanged) {
-                enemy.recalculatePath(player.getX(), player.getY());
+                enemy.requestReplan();
             }
             enemy.update(deltaTime, player.getX(), player.getY());
         }
@@ -215,8 +273,8 @@ public class GameWorld {
 
         // A mira segue o cursor continuamente, travada nas quatro direções
         Direction aim = Direction.fromVector(
-                input.getMouseX() - player.getCenterX(),
-                input.getMouseY() - player.getCenterY());
+                input.getMouseX() + cameraX - player.getCenterX(),
+                input.getMouseY() + cameraY - player.getCenterY());
         player.setFacing(aim);
 
         // Golpe corpo a corpo: concede Fé apenas por inimigo atingido
@@ -315,7 +373,7 @@ public class GameWorld {
                 setNotification(obs.getType().getLabel() + " " + (obs.isOpen() ? "ABERTO" : "FECHADO") + " manualmente!");
                 // Replaneja todas as rotas no mesmo quadro para demonstração instantânea do A* reativo
                 for (Enemy enemy : enemies) {
-                    enemy.recalculatePath(player.getX(), player.getY());
+                    enemy.requestReplan();
                 }
                 break;
             }

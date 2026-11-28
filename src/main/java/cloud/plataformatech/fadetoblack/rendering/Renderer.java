@@ -101,6 +101,11 @@ public class Renderer {
         gc.setFill(world.getTileMap().getCurrentMapType().getAmbientColor());
         gc.fillRect(0, 0, GameApplication.WIDTH, GameApplication.HEIGHT);
 
+        // Câmera: tudo que pertence ao mundo é desenhado deslocado; a HUD global (camada 7) volta ao zero
+        viewX = world.getCameraX();
+        viewY = world.getCameraY();
+        gc.translate(-viewX, -viewY);
+
         // 1. Camada base: matriz bidimensional de solos e paredes
         drawTileMap(world.getTileMap());
 
@@ -127,6 +132,9 @@ public class Renderer {
         for (Enemy enemy : world.getEnemies()) {
             drawEnemyOverheadHUD(enemy);
         }
+
+        // Volta ao espaço de tela (sem câmera) para a interface fixa
+        gc.translate(viewX, viewY);
 
         // 7. Camada de interface global: vida, fé, bioma, telemetria e notificações
         gameHud.render(gc, world, deltaTime, hudDetailLevel == 0);
@@ -285,7 +293,8 @@ public class Renderer {
 
         String[] options = {"Iniciar jornada", "Configurações", "Sair"};
         for (int i = 0; i < options.length; i++) {
-            drawMenuButton(72, 302 + i * 53, 326, 42, options[i], i == selectedIndex);
+            drawMenuButton(MenuLayout.MAIN.x(), MenuLayout.MAIN.firstBaseline() + i * MenuLayout.MAIN.step(),
+                    MenuLayout.MAIN.width(), MenuLayout.MAIN.height(), options[i], i == selectedIndex);
         }
 
         gc.setFill(Color.web("#a1a1aa"));
@@ -309,7 +318,7 @@ public class Renderer {
         gc.setFont(Font.font("SansSerif", FontWeight.NORMAL, 11));
         gc.fillText("Uma rota. Três destinos. Nenhum seguro.", 611, 496);
         gc.fillText("Mouse: ataque  •  Q: cura  •  E: Raio de Luz", 611, 518);
-        gc.fillText("↑  ↓  NAVEGAR         ENTER  CONFIRMAR", 611, 548);
+        gc.fillText("↑  ↓  NAVEGAR         ENTER  CONFIRMAR   •   OU USE O MOUSE", 611, 548);
     }
 
     public void drawThemedPauseMenu(int selectedIndex) {
@@ -329,12 +338,12 @@ public class Renderer {
 
         String[] options = {"Continuar", "Novo jogo", "Configurações", "Menu inicial", "Sair"};
         for (int i = 0; i < options.length; i++) {
-            drawMenuButton(panelX + 50, 245 + i * 48, panelWidth - 100, 38,
-                    options[i], i == selectedIndex);
+            drawMenuButton(MenuLayout.PAUSE.x(), MenuLayout.PAUSE.firstBaseline() + i * MenuLayout.PAUSE.step(),
+                    MenuLayout.PAUSE.width(), MenuLayout.PAUSE.height(), options[i], i == selectedIndex);
         }
         gc.setFill(Color.web("#a1a1aa"));
         gc.setFont(Font.font("SansSerif", FontWeight.NORMAL, 12));
-        gc.fillText("[↑/↓] Navegar   •   [Enter] Selecionar", 400, 476);
+        gc.fillText("[↑/↓] Navegar   •   [Enter] Selecionar   •   ou use o mouse", 400, 476);
         gc.fillText("[Esc] Continuar", 400, 493);
     }
 
@@ -362,15 +371,18 @@ public class Renderer {
         Action[] actions = Action.values();
         for (int i = 0; i < actions.length; i++) {
             boolean selected = selectedIndex == i;
-            drawSettingsRow(84, 164 + i * 29, 632, 26, actions[i].getLabel(),
+            drawSettingsRow(MenuLayout.SETTINGS.x(), MenuLayout.SETTINGS.firstBaseline() + i * MenuLayout.SETTINGS.step(),
+                    MenuLayout.SETTINGS.width(), MenuLayout.SETTINGS.height(), actions[i].getLabel(),
                     awaitingBinding && selected ? "PRESSIONE UMA TECLA..." : input.getBinding(actions[i]).getName(),
                     selected);
         }
 
         String[] hudModes = {"Completa", "Compacta", "Oculta"};
-        drawSettingsRow(84, 164 + actions.length * 29, 632, 26,
+        drawSettingsRow(MenuLayout.SETTINGS.x(), MenuLayout.SETTINGS.firstBaseline() + actions.length * MenuLayout.SETTINGS.step(),
+                MenuLayout.SETTINGS.width(), MenuLayout.SETTINGS.height(),
                 "Detalhe da telemetria", hudModes[hudDetailLevel], selectedIndex == actions.length);
-        drawSettingsRow(84, 164 + (actions.length + 1) * 29, 632, 26,
+        drawSettingsRow(MenuLayout.SETTINGS.x(), MenuLayout.SETTINGS.firstBaseline() + (actions.length + 1) * MenuLayout.SETTINGS.step(),
+                MenuLayout.SETTINGS.width(), MenuLayout.SETTINGS.height(),
                 "Voltar", fromPause ? "Retornar à pausa" : "Voltar ao menu", selectedIndex == actions.length + 1);
 
         gc.setFill(message.isEmpty() ? Color.web("#71717a") : Color.web("#fbbf24"));
@@ -647,8 +659,14 @@ public class Renderer {
     private void drawTileMap(TileMap map) {
         int tileSize = TileMap.TILE_SIZE;
 
-        for (int c = 0; c < map.getCols(); c++) {
-            for (int r = 0; r < map.getRows(); r++) {
+        // Só rasteriza os tiles dentro da janela visível (essencial nos mapas grandes)
+        int firstCol = Math.max(0, (int) Math.floor(viewX / tileSize));
+        int lastCol = Math.min(map.getCols() - 1, (int) Math.floor((viewX + GameApplication.WIDTH) / tileSize));
+        int firstRow = Math.max(0, (int) Math.floor(viewY / tileSize));
+        int lastRow = Math.min(map.getRows() - 1, (int) Math.floor((viewY + GameApplication.HEIGHT) / tileSize));
+
+        for (int c = firstCol; c <= lastCol; c++) {
+            for (int r = firstRow; r <= lastRow; r++) {
                 Tile tile = map.getTile(c, r);
                 TerrainType type = tile.getEffectiveType();
                 double px = c * tileSize;
@@ -1331,13 +1349,13 @@ public class Renderer {
             // Posicionamento inteligente: prefere acima da cabeça; porém, se invadir a zona do cabeçalho
             // global (y < 38 px), inverte automaticamente o cartão para baixo do sprite
             double boxY = ey - boxH - 8.0;
-            if (boxY < 38.0) {
+            if (boxY < viewY + 38.0) {
                 boxY = ey + enemy.getHeight() + 8.0;
             }
 
             // Clamping rígido dentro da área lógica útil (800x600) com margem de segurança de 6 px
-            boxX = Math.max(6, Math.min(GameApplication.WIDTH - boxW - 6, boxX));
-            boxY = Math.min(GameApplication.HEIGHT - boxH - 6, boxY);
+            boxX = Math.max(viewX + 6, Math.min(viewX + GameApplication.WIDTH - boxW - 6, boxX));
+            boxY = Math.min(viewY + GameApplication.HEIGHT - boxH - 6, boxY);
 
             // Cartão translúcido escuro com borda colorida na identidade do arquétipo
             gc.setFill(Color.web("#0b090a", 0.90));
@@ -1418,13 +1436,13 @@ public class Renderer {
         double boxX = centerX - boxW / 2.0;
         // Evita sobreposição com o cabeçalho superior global invertendo para baixo da hitbox
         double boxY = py - boxH - 8.0;
-        if (boxY < 38.0) {
+        if (boxY < viewY + 38.0) {
             boxY = py + player.getHeight() + 8.0;
         }
 
         // Restringe horizontal e verticalmente dentro das margens visíveis da tela
-        boxX = Math.max(6, Math.min(GameApplication.WIDTH - boxW - 6, boxX));
-        boxY = Math.min(GameApplication.HEIGHT - boxH - 6, boxY);
+        boxX = Math.max(viewX + 6, Math.min(viewX + GameApplication.WIDTH - boxW - 6, boxX));
+        boxY = Math.min(viewY + GameApplication.HEIGHT - boxH - 6, boxY);
 
         gc.setFill(Color.web("#0b090a", 0.88));
         gc.fillRoundRect(boxX, boxY, boxW, boxH, 6, 6);
@@ -1487,8 +1505,8 @@ public class Renderer {
         // Coluna central: FPS protegido contra divisão por zero caso deltaTime tenda a zero
         int fps = (int) (1.0 / Math.max(0.0001, deltaTime));
         gc.setFill(Color.web("#e0e1dd"));
-        gc.fillText(String.format("FPS: %d | Delta: %.3fs | Agentes IA: %d/3 Ativos",
-                fps, deltaTime, world.getEnemies().size()), 260, 20);
+        gc.fillText(String.format("FPS: %d | Delta: %.3fs | Agentes IA: %d/%d Ativos",
+                fps, deltaTime, world.getEnemies().size(), world.getEnemiesSpawned()), 260, 20);
 
         // Coluna direita: referência rápida de comandos interativos
         gc.setFill(Color.web("#ced4da"));

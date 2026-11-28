@@ -9,8 +9,10 @@ import java.util.List;
 /**
  * Orquestra a matriz bidimensional discreta (grade de tiles) do cenário ativo.
  *
- * <p>Mantém exatamente {@code 20 x 15} células de {@value #TILE_SIZE} px ({@code 800 x 600} pixels
- * lógicos em {@code GameApplication}), constrói a topografia estratégica de cada bioma para
+ * <p>Cada bioma define seu próprio tamanho em {@link MapType} (células de {@value #TILE_SIZE} px). Mapas de
+ * {@code 20 x 15} cabem exatamente na tela ({@code 800 x 600} pixels lógicos em {@code GameApplication});
+ * mapas maiores, como a Masmorra ({@code 40 x 30}), rolam com a câmera do {@link GameWorld}.
+ * Constrói a topografia estratégica de cada bioma para
  * evidenciar decisões de custo no algoritmo A* (desvios de piche, travessias por pontes alternadas
  * e escolhas entre gelo veloz vs. neve densa) e sincroniza obstáculos móveis e portais.</p>
  */
@@ -18,12 +20,12 @@ public class TileMap {
 
     /** Dimensão quadrada padrão de cada célula em coordenadas lógicas (pixels). */
     public static final int TILE_SIZE = 40;
-    // Grade 20x15 preenchida 1:1 no viewport lógico 800x600 (20*40 = 800, 15*40 = 600)
-    private final int cols = 20;
-    private final int rows = 15;
+    // Dimensões da grade do bioma carregado (definidas por MapType a cada loadMap)
+    private int cols = 20;
+    private int rows = 15;
 
     // Matriz bidimensional armazenando [coluna][linha]
-    private final Tile[][] map;
+    private Tile[][] map;
     private MapType currentMapType;
     // Coleções de entidades estruturais associadas exclusivamente ao mapa atualmente carregado
     private final List<DynamicObstacle> dynamicObstacles = new ArrayList<>();
@@ -42,7 +44,6 @@ public class TileMap {
      * @param initialType Bioma inicial a ser carregado na criação do mundo.
      */
     public TileMap(MapType initialType) {
-        this.map = new Tile[cols][rows];
         loadMap(initialType);
     }
 
@@ -54,6 +55,9 @@ public class TileMap {
      */
     public void loadMap(MapType mapType) {
         this.currentMapType = mapType;
+        this.cols = mapType.getCols();
+        this.rows = mapType.getRows();
+        this.map = new Tile[cols][rows];
         this.dynamicObstacles.clear();
         this.portals.clear();
 
@@ -94,68 +98,114 @@ public class TileMap {
     }
 
     // ==========================================================================
-    // 1. CONSTRUTOR DO MAPA: MASMORRA SOMBRIA
+    // 1. CONSTRUTOR DO MAPA: MASMORRA SOMBRIA (40 x 30 tiles = 1600 x 1200 px, 4x a tela)
     // ==========================================================================
     /**
-     * Monta o layout tático da Masmorra Sombria: corredores divididos por muralhas centrais,
-     * bolsões estratégicos de piche (custo 4) e lama (custo 2) para forçar divergência de rotas
-     * entre Demônio, Morcego e Espírito, além de portão central e porta deslizante alternados.
+     * Monta a Masmorra Sombria como um nível de 3 x 3 salas ligadas por corredores de 2 tiles:
+     *
+     * <pre>
+     *   A (início, portal Floresta)  B (piche)            C (piche)
+     *   W (piche)                    G (salão central)    E (lama)
+     *   D (piche)                    F (pântano de lama)  H (piche, portal Pico Nevado)
+     * </pre>
+     *
+     * Cada sala se liga às vizinhas (horizontal e verticalmente) por corredores de 2 tiles, alguns
+     * fechados por portões e portas que alternam sozinhos.
+     *
+     * Os bolsões de piche (custo 4) e lama (custo 2), o altar central e os pilares forçam desvios de
+     * rota diferentes para Demônio, Morcego e Espírito; os portões e portas alternam gargalos.
      */
     private void buildDungeonMap() {
-        // Preenchimento base com moldura perimetral sólida de pedra
-        for (int c = 0; c < cols; c++) {
-            for (int r = 0; r < rows; r++) {
-                if (isBorder(c, r)) {
-                    map[c][r] = new Tile(c, r, TerrainType.WALL);
-                } else {
-                    map[c][r] = new Tile(c, r, TerrainType.STONE_FLOOR);
-                }
-            }
+        // Tudo começa sólido; as salas e corredores são "escavados"
+        fillRect(0, 0, cols - 1, rows - 1, TerrainType.WALL);
+
+        // Salas: {colunaIni, linhaIni, colunaFim, linhaFim}
+        int[][] rooms = {
+                {1, 1, 12, 9},      // A - salão inicial
+                {15, 1, 25, 9},     // B - câmara norte
+                {28, 1, 38, 9},     // C - câmara nordeste
+                {1, 12, 8, 19},     // W - ala oeste
+                {11, 12, 28, 19},   // G - salão central
+                {31, 12, 38, 19},   // E - ala leste
+                {1, 22, 12, 28},    // D - cripta sudoeste
+                {15, 22, 25, 28},   // F - pântano sul
+                {28, 22, 38, 28}    // H - câmara sudeste
+        };
+        for (int[] room : rooms) {
+            fillRect(room[0], room[1], room[2], room[3], TerrainType.STONE_FLOOR);
         }
 
-        // Estruturas internas em formato de câmaras interligadas por gargalos estreitos
-        for (int r = 2; r <= 6; r++) map[6][r] = new Tile(6, r, TerrainType.WALL);
-        for (int r = 8; r <= 12; r++) map[6][r] = new Tile(6, r, TerrainType.WALL);
+        // Corredores de 2 tiles entre as salas
+        fillRect(13, 4, 14, 5, TerrainType.STONE_FLOOR);    // A - B
+        fillRect(26, 4, 27, 5, TerrainType.STONE_FLOOR);    // B - C
+        fillRect(4, 10, 5, 11, TerrainType.STONE_FLOOR);    // A - W
+        fillRect(19, 10, 20, 11, TerrainType.STONE_FLOOR);  // B - G
+        fillRect(33, 10, 34, 11, TerrainType.STONE_FLOOR);  // C - E
+        fillRect(9, 15, 10, 16, TerrainType.STONE_FLOOR);   // W - G
+        fillRect(29, 15, 30, 16, TerrainType.STONE_FLOOR);  // G - E
+        fillRect(4, 20, 5, 21, TerrainType.STONE_FLOOR);    // W - D
+        fillRect(19, 20, 20, 21, TerrainType.STONE_FLOOR);  // G - F
+        fillRect(33, 20, 34, 21, TerrainType.STONE_FLOOR);  // E - H
+        fillRect(13, 25, 14, 26, TerrainType.STONE_FLOOR);  // D - F
+        fillRect(26, 25, 27, 26, TerrainType.STONE_FLOOR);  // F - H
 
-        for (int c = 6; c <= 14; c++) map[c][7] = new Tile(c, 7, TerrainType.WALL);
-        // Abre vão central na muralha (10,7) dedicado ao portão de aço principal
-        map[10][7] = new Tile(10, 7, TerrainType.STONE_FLOOR);
+        // Pilares (cobertura contra Bolas de Fogo e obstáculos para o A*)
+        fillRect(7, 3, 7, 4, TerrainType.WALL);
+        fillRect(7, 6, 7, 7, TerrainType.WALL);
+        fillRect(31, 3, 31, 3, TerrainType.WALL);
+        fillRect(31, 6, 31, 6, TerrainType.WALL);
+        fillRect(13, 13, 13, 14, TerrainType.WALL);
+        fillRect(26, 13, 26, 14, TerrainType.WALL);
+        fillRect(13, 17, 13, 17, TerrainType.WALL);
+        fillRect(26, 17, 26, 17, TerrainType.WALL);
+        fillRect(9, 24, 9, 24, TerrainType.WALL);
+        fillRect(9, 26, 9, 26, TerrainType.WALL);
+        fillRect(34, 15, 35, 15, TerrainType.WALL);
 
-        for (int r = 2; r <= 6; r++) map[14][r] = new Tile(14, r, TerrainType.WALL);
-        for (int r = 9; r <= 13; r++) map[14][r] = new Tile(14, r, TerrainType.WALL);
+        // Altar central do salão G
+        fillRect(18, 14, 21, 17, TerrainType.WALL);
 
-        // Áreas de penalidade severa (Piche, custo 4): agentes terrestres tendem a contorná-las
-        for (int c = 2; c <= 4; c++) {
-            for (int r = 8; r <= 10; r++) {
-                map[c][r] = new Tile(c, r, TerrainType.TAR);
-            }
-        }
-        for (int c = 16; c <= 18; c++) {
-            for (int r = 3; r <= 5; r++) {
-                map[c][r] = new Tile(c, r, TerrainType.TAR);
-            }
-        }
+        // Piche (custo 4): agentes terrestres tendem a contorná-lo
+        fillRect(18, 3, 22, 6, TerrainType.TAR);     // B
+        fillRect(33, 3, 36, 5, TerrainType.TAR);     // C
+        fillRect(3, 14, 5, 17, TerrainType.TAR);     // W
+        fillRect(3, 24, 6, 26, TerrainType.TAR);     // D
+        fillRect(31, 24, 35, 26, TerrainType.TAR);   // H
 
-        // Região intermediária de lamaçal (custo 2) na câmara sul
-        for (int c = 8; c <= 12; c++) {
-            for (int r = 10; r <= 12; r++) {
-                map[c][r] = new Tile(c, r, TerrainType.MUD);
-            }
-        }
+        // Lama (custo 2)
+        fillRect(13, 18, 26, 19, TerrainType.MUD);   // G (faixa sul)
+        fillRect(32, 17, 37, 19, TerrainType.MUD);   // E
+        fillRect(17, 24, 23, 27, TerrainType.MUD);   // F (pântano)
 
-        // Obstáculos dinâmicos sincronizados em tempos assíncronos para forçar troca dinâmica de gargalos
+        // Obstáculos dinâmicos em tempos assíncronos para alternar os gargalos
         dynamicObstacles.add(new DynamicObstacle("gate_dungeon_main",
-                DynamicObstacle.ObstacleType.GATE, 10, 7, 1, 1, false, 4.0, 3.5));
-
+                DynamicObstacle.ObstacleType.GATE, 13, 4, 1, 2, false, 4.0, 3.5));
         dynamicObstacles.add(new DynamicObstacle("door_dungeon_east",
-                DynamicObstacle.ObstacleType.SLIDING_DOOR, 14, 7, 1, 2, true, 3.5, 4.0));
+                DynamicObstacle.ObstacleType.SLIDING_DOOR, 26, 4, 1, 2, true, 3.5, 4.0));
+        dynamicObstacles.add(new DynamicObstacle("door_dungeon_west",
+                DynamicObstacle.ObstacleType.SLIDING_DOOR, 9, 15, 1, 2, false, 4.0, 3.0));
+        dynamicObstacles.add(new DynamicObstacle("gate_dungeon_south",
+                DynamicObstacle.ObstacleType.GATE, 33, 20, 2, 1, true, 3.5, 4.0));
+        dynamicObstacles.add(new DynamicObstacle("door_dungeon_swamp",
+                DynamicObstacle.ObstacleType.SLIDING_DOOR, 26, 25, 1, 2, true, 4.5, 3.5));
 
-        // Portais posicionados em cantos opostos dando acesso aos dois outros biomas
+        // Portais em cantos opostos do nível: Floresta (sala inicial) e Pico Nevado (sala sudeste)
         portals.add(new Portal(1, 1, MapType.FOREST, 2, 7, "Floresta Corrompida", Color.web("#2d6a4f")));
-        portals.add(new Portal(18, 13, MapType.SNOW, 3, 7, "Pico Nevado", Color.web("#48cae4")));
+        portals.add(new Portal(cols - 2, rows - 2, MapType.SNOW, 3, 7, "Pico Nevado", Color.web("#48cae4")));
 
         map[1][1] = new Tile(1, 1, TerrainType.PORTAL);
-        map[18][13] = new Tile(18, 13, TerrainType.PORTAL);
+        map[cols - 2][rows - 2] = new Tile(cols - 2, rows - 2, TerrainType.PORTAL);
+    }
+
+    /**
+     * Preenche um retângulo (extremos inclusivos) da grade com um tipo de terreno.
+     */
+    private void fillRect(int c1, int r1, int c2, int r2, TerrainType type) {
+        for (int c = c1; c <= c2; c++) {
+            for (int r = r1; r <= r2; r++) {
+                map[c][r] = new Tile(c, r, type);
+            }
+        }
     }
 
     // ==========================================================================
@@ -329,7 +379,7 @@ public class TileMap {
     /**
      * Retorna a largura total da grade em número de colunas.
      *
-     * @return Número fixo de colunas (20).
+     * @return Número de colunas do bioma carregado.
      */
     public int getCols() {
         return cols;
@@ -338,7 +388,7 @@ public class TileMap {
     /**
      * Retorna a altura total da grade em número de linhas.
      *
-     * @return Número fixo de linhas (15).
+     * @return Número de linhas do bioma carregado.
      */
     public int getRows() {
         return rows;
