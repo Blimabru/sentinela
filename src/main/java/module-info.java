@@ -9,7 +9,7 @@ module cloud.plataformatech.fadetoblack {
     requires javafx.controls;
 
     // Necessário para o pipeline gráfico 2D (Scene, Canvas, GraphicsContext, AnimationTimer)
-    requires javafx.graphics;
+    requires transitive javafx.graphics;
 
     // Necessário para acesso a BufferedImage e ImageIO usados na gravação de PNGs em ScreenshotUtil
     requires java.desktop;
