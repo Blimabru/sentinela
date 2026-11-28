@@ -11,10 +11,53 @@ LEFT é o espelho de RIGHT (convenção padrão de pixel art 4 direções).
 
 Uso:  python3 tools/gerar_sprites.py        (requer Pillow)
 """
+import base64
+import io
 import os
 from PIL import Image
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "main", "resources", "sprites")
+JAVA_DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "main", "java",
+                         "cloud", "plataformatech", "fadetoblack", "rendering", "SpriteData.java")
+EMBEDDED = {}   # nome -> PNG em Base64 (cópia dos sprites dentro do código, usada se o recurso não carregar)
+
+
+def remember(name, sheet):
+    buf = io.BytesIO()
+    sheet.save(buf, format="PNG", optimize=True)
+    EMBEDDED[name] = base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def write_java_data():
+    lines = [
+        "package cloud.plataformatech.fadetoblack.rendering;",
+        "",
+        "import java.util.Map;",
+        "",
+        "/**",
+        " * GERADO por tools/gerar_sprites.py - não edite à mão.",
+        " *",
+        " * <p>Cópia dos sprites em PNG/Base64 dentro do código. O {@link SpriteAtlas} usa estes dados quando",
+        " * os arquivos de /sprites não são encontrados (por exemplo, JAR antigo ou empacotamento sem recursos),",
+        " * de modo que os personagens em pixel art sempre aparecem.</p>",
+        " */",
+        "final class SpriteData {",
+        "",
+        "    private SpriteData() {",
+        "    }",
+        "",
+        "    /** Nome do sprite (sem extensão) -> PNG em Base64. */",
+        "    static final Map<String, String> PNG = Map.of(",
+    ]
+    items = list(EMBEDDED.items())
+    for i, (name, b64) in enumerate(items):
+        # divide em pedaços para não estourar o limite de 65535 bytes por constante
+        chunks = [b64[j:j + 100] for j in range(0, len(b64), 100)]
+        joined = '\n            + '.join('"%s"' % c for c in chunks)
+        lines.append('            "%s",\n            %s%s' % (name, joined, "," if i < len(items) - 1 else ""))
+    lines += ["    );", "}", ""]
+    with open(JAVA_DATA, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
 
 
 def rgb(h, a=255):
@@ -48,6 +91,7 @@ def save_sheet(name, frames):
             sheet.paste(f, (c * 16, r * 16))
     os.makedirs(OUT, exist_ok=True)
     sheet.save(os.path.join(OUT, name + ".png"))
+    remember(name, sheet)
     return sheet
 
 
@@ -412,6 +456,7 @@ def save_single(name, frames):
         sheet.paste(f, (16 * i, 0))
     os.makedirs(OUT, exist_ok=True)
     sheet.save(os.path.join(OUT, name + ".png"))
+    remember(name, sheet)
     return sheet
 
 
@@ -435,4 +480,6 @@ if __name__ == "__main__":
             x += s.width * K + 20
         bg.alpha_composite(fogo.resize((fogo.width * K, fogo.height * K), Image.NEAREST), (20, 64 * K + 30))
         bg.save("/tmp/work/prev_all.png")
+    write_java_data()
     print("sprites gerados em", os.path.normpath(OUT))
+    print("dados embutidos em", os.path.normpath(JAVA_DATA))

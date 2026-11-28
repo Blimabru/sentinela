@@ -73,14 +73,7 @@ public class GameWorld {
         enemiesSpawned = 0;
 
         switch (mapType) {
-            case DUNGEON -> {
-                // Demônio no quadrante inferior direito (pressiona pelo corredor sul com lama)
-                enemies.add(new Enemy(EnemyArchetype.DEMON, 17 * TileMap.TILE_SIZE, 12 * TileMap.TILE_SIZE, tileMap));
-                // Morcego no quadrante superior direito (sobrevoa região nordeste com piche)
-                enemies.add(new Enemy(EnemyArchetype.BAT, 16 * TileMap.TILE_SIZE, 2 * TileMap.TILE_SIZE, tileMap));
-                // Espírito no corredor inferior esquerdo (voa em linha reta atravessando paredes)
-                enemies.add(new Enemy(EnemyArchetype.GHOST, 2 * TileMap.TILE_SIZE, 12 * TileMap.TILE_SIZE, tileMap));
-            }
+            case DUNGEON -> spawnDungeonEnemies();
             case FOREST -> {
                 // Demônio patrulhando a margem leste do rio
                 enemies.add(new Enemy(EnemyArchetype.DEMON, 16 * TileMap.TILE_SIZE, 12 * TileMap.TILE_SIZE, tileMap));
@@ -335,6 +328,32 @@ public class GameWorld {
                 player.getCenterX() + aim.getDx() * 18.0,
                 player.getCenterY() + aim.getDy() * 18.0,
                 aim));
+    }
+
+    /**
+     * Centraliza a câmera no Paladino sem sair dos limites do mapa. Em mapas do tamanho da tela
+     * (ou menores) a câmera fica parada em (0, 0).
+     */
+    private void updateCamera() {
+        double maxX = Math.max(0.0, tileMap.getCols() * TileMap.TILE_SIZE - (double) GameApplication.WIDTH);
+        double maxY = Math.max(0.0, tileMap.getRows() * TileMap.TILE_SIZE - (double) GameApplication.HEIGHT);
+        cameraX = Math.round(Math.max(0.0, Math.min(maxX, player.getCenterX() - GameApplication.WIDTH / 2.0)));
+        cameraY = Math.round(Math.max(0.0, Math.min(maxY, player.getCenterY() - GameApplication.HEIGHT / 2.0)));
+    }
+
+    /** @return Posição X (mundo) do canto esquerdo da área visível. */
+    public double getCameraX() {
+        return cameraX;
+    }
+
+    /** @return Posição Y (mundo) do canto superior da área visível. */
+    public double getCameraY() {
+        return cameraY;
+    }
+
+    /** @return Quantos inimigos o bioma atual criou (inclui os já derrotados). */
+    public int getEnemiesSpawned() {
+        return enemiesSpawned;
     }
 
     /**

@@ -83,6 +83,17 @@ public class Enemy {
     private boolean phasing = false;
     private Fireball pendingFireball = null;
 
+    // --- Percepção: o inimigo só persegue quando o Paladino chega perto (ou quando é ferido) ---
+    // Ponto de origem (para onde volta ao perder o Paladino) e alcance de detecção em pixels.
+    // Alcance infinito reproduz o comportamento antigo (persegue de qualquer distância).
+    private final double homeX;
+    private final double homeY;
+    private final double aggroRange;
+    private boolean aggro = false;
+    private boolean provoked = false;
+    // O inimigo desiste da perseguição quando o Paladino passa de aggroRange * LEASH_FACTOR
+    private static final double LEASH_FACTOR = 1.6;
+
     /**
      * Construtor retrocompatível que cria um agente padrão do arquétipo {@link EnemyArchetype#DEMON}.
      *
@@ -165,7 +176,24 @@ public class Enemy {
         double effectiveBaseSpeed = archetype.getBaseSpeed();
         double distToPlayer = Math.hypot((targetX - this.x), (targetY - this.y));
 
-        if (archetype == EnemyArchetype.DEMON) {
+        // Percepção: decide se persegue o Paladino ou volta a vigiar o ponto de origem
+        updateAggro(distToPlayer);
+        double goalX = aggro ? targetX : homeX;
+        double goalY = aggro ? targetY : homeY;
+
+        if (!aggro) {
+            castTimer = 0.0;
+            lungeTimer = 0.0;
+            if (Math.hypot(homeX - this.x, homeY - this.y) < 6.0) {
+                // Em casa e sem ver o Paladino: fica parado de guarda
+                this.aiState = "VIGIANDO";
+                this.currentSpeed = 0.0;
+                this.currentPath = null;
+                this.phasing = !currentTile.isWalkable();
+                return;
+            }
+            this.aiState = "RETORNANDO";
+        } else if (archetype == EnemyArchetype.DEMON) {
             fireballCooldown = Math.max(0.0, fireballCooldown - deltaTime);
 
             // Conjurando: o Demônio para, vira para o Paladino e, ao fim do tempo, lança a Bola de Fogo
@@ -219,8 +247,10 @@ public class Enemy {
         // Espírito: não usa A*. Flutua em linha reta até o Paladino, atravessando paredes, portões e pontes
         if (archetype.canPhaseThroughWalls()) {
             this.phasing = !currentTile.isWalkable();
-            this.aiState = phasing ? "ATRAVESSANDO PAREDE" : "FLUTUANDO";
-            floatTowards(deltaTime, targetX, targetY);
+            if (aggro) {
+                this.aiState = phasing ? "ATRAVESSANDO PAREDE" : "FLUTUANDO";
+            }
+            floatTowards(deltaTime, goalX, goalY);
             return;
         }
 
@@ -234,6 +264,28 @@ public class Enemy {
 
         // Converte os waypoints discretos do grafo em movimento vetorial contínuo
         followPath(deltaTime);
+    }
+
+    /**
+     * Atualiza o estado de alerta com histerese: entra em alerta ao chegar dentro do alcance de detecção
+     * (ou ao ser ferido) e só desiste quando o Paladino passa de {@code aggroRange * LEASH_FACTOR}.
+     */
+    private void updateAggro(double distToPlayer) {
+        if (provoked || distToPlayer <= aggroRange) {
+            aggro = true;
+        }
+        if (distToPlayer > aggroRange * LEASH_FACTOR) {
+            aggro = false;
+            provoked = false;
+        }
+    }
+
+    /**
+     * Pede o recálculo da rota no próximo {@link #update}, já com o destino correto (Paladino ou ponto de
+     * origem). Usado pelo mundo quando portões/pontes mudam a topologia do mapa.
+     */
+    public void requestReplan() {
+        pathCalculationTimer = archetype.getRecalculationDelay();
     }
 
     /**
@@ -590,6 +642,11 @@ public class Enemy {
     /** @return Progresso da conjuração do Demônio de 0 a 1, ou -1 se ele não está conjurando. */
     public double getCastProgress() {
         return castTimer > 0.0 ? 1.0 - castTimer / FIREBALL_CAST_TIME : -1.0;
+    }
+
+    /** @return {@code true} se o inimigo está em alerta (perseguindo o Paladino). */
+    public boolean isAggro() {
+        return aggro;
     }
 
     /** @return {@code true} enquanto o Morcego está no bote rasante. */
