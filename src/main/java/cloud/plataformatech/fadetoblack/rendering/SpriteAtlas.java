@@ -4,9 +4,7 @@ import cloud.plataformatech.fadetoblack.entity.Direction;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.image.Image;
 
-import java.io.ByteArrayInputStream;
 import java.io.InputStream;
-import java.util.Base64;
 import java.util.EnumMap;
 import java.util.Map;
 
@@ -61,48 +59,18 @@ public final class SpriteAtlas {
         }
         this.fireball = load("bola_de_fogo");
         this.ready = ok && fireball != null;
-        System.out.println(ready ? "[SpriteAtlas] sprites pixel art carregados."
-                : "[SpriteAtlas] ATENÇÃO: sprites não carregaram; usando os desenhos vetoriais antigos.");
     }
 
-    /**
-     * Carrega um sprite: primeiro do recurso {@code /sprites/<nome>.png}; se ele não for encontrado
-     * (JAR antigo, empacotamento sem recursos...), usa a cópia embutida em {@link SpriteData}.
-     */
     private static Image load(String name) {
-        Image image = loadFromResource(name);
-        if (image == null) {
-            image = loadFromEmbeddedData(name);
-            if (image != null) {
-                System.err.println("[SpriteAtlas] usando cópia embutida de " + name + ".png");
-            }
-        }
-        return image;
-    }
-
-    private static Image loadFromResource(String name) {
         try (InputStream in = SpriteAtlas.class.getResourceAsStream("/sprites/" + name + ".png")) {
             if (in == null) {
+                System.err.println("[SpriteAtlas] sprite não encontrado: " + name + ".png");
                 return null;
             }
             Image image = new Image(in);
             return image.isError() ? null : image;
         } catch (Exception e) {
-            System.err.println("[SpriteAtlas] falha ao ler o recurso " + name + ".png: " + e.getMessage());
-            return null;
-        }
-    }
-
-    private static Image loadFromEmbeddedData(String name) {
-        try {
-            String base64 = SpriteData.PNG.get(name);
-            if (base64 == null) {
-                return null;
-            }
-            Image image = new Image(new ByteArrayInputStream(Base64.getDecoder().decode(base64)));
-            return image.isError() ? null : image;
-        } catch (Exception e) {
-            System.err.println("[SpriteAtlas] falha ao ler os dados embutidos de " + name + ": " + e.getMessage());
+            System.err.println("[SpriteAtlas] falha ao carregar " + name + ".png: " + e.getMessage());
             return null;
         }
     }
