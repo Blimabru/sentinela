@@ -59,9 +59,6 @@ public class Renderer {
     private final CombatEffects combatEffects = new CombatEffects();
     // Sprites pixel art 4 direções (com fallback para o desenho vetorial se os PNGs não carregarem)
     private final SpriteAtlas sprites = new SpriteAtlas();
-    // Janela visível sobre o mundo (vem da câmera do GameWorld); usada para desenhar só o que aparece na tela
-    private double viewX = 0.0;
-    private double viewY = 0.0;
     // Ciclos de animação: caminhada (idle=0, passo esq.=1, passo dir.=2) e batida de asas / flutuação
     private static final int[] WALK_CYCLE = {1, 0, 2, 0};
     private static final int[] FLAP_CYCLE = {0, 1, 2, 1};

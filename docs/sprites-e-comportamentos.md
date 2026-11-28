@@ -36,30 +36,3 @@ O código que carrega e desenha os sprites é `rendering/SpriteAtlas.java`. Se a
 
 Todos os números de equilíbrio são constantes no topo de `Enemy.java` (`BAT_*`, `FIREBALL_*`),
 `Fireball.java` (`SPEED`, `DAMAGE`, `RADIUS`, `MAX_RANGE`) e `EnemyArchetype.java` (velocidade base).
-
-## Masmorra Sombria maior (40 x 30 tiles)
-
-O primeiro bioma agora tem **40 x 30 tiles (1600 x 1200 px, 4x a área da tela)** e uma câmera que acompanha
-o Paladino (`GameWorld.getCameraX/Y`). A Floresta e o Pico Nevado continuam 20 x 15 e ainda não rolam.
-
-- **Layout**: 9 salas em grade 3 x 3 (A, B, C / W, G, E / D, F, H) ligadas por corredores de 2 tiles. Há piche,
-  lama, pilares, um altar no salão central e 5 portões/portas que alternam sozinhos. Portal da Floresta na sala
-  inicial e portal do Pico Nevado na sala sudeste. O desenho está em `TileMap.buildDungeonMap()`.
-- **16 inimigos** (antes eram 3): 8 Demônios, 4 Morcegos e 4 Espíritos, distribuídos pelas salas. A sala inicial é
-  quase vazia e a dificuldade sobe no salão central e na sala do portal. Posições em `GameWorld.spawnDungeonEnemies()`.
-- **Detecção por distância**: os inimigos vigiam o ponto onde nasceram e só perseguem quando o Paladino chega
-  perto (Demônio 280 px, Espírito 320 px, Morcego 360 px) ou quando levam dano. Se o Paladino se afasta além de
-  1,6x esse alcance, eles voltam para casa. Sem isso os 16 inimigos correriam atrás do Paladino desde o início.
-  Nos outros biomas o alcance é infinito (comportamento de antes).
-- **Mira com câmera**: a direção do golpe e do Raio de Luz converte a posição do mouse para coordenadas do mundo.
-
-## Menus com mouse e como abrir sempre a versão nova
-
-- **Mouse nos menus**: no menu inicial, no de pausa e nas configurações, passar o cursor sobre uma opção a seleciona
-  e clicar a confirma (o teclado continua funcionando). O clique que escolhe "Iniciar jornada" não vira um golpe.
-  A posição dos botões fica em `rendering/MenuLayout.java`, usada tanto para desenhar quanto para detectar o mouse.
-- **Sprites embutidos**: além dos PNGs em `src/main/resources/sprites/`, uma cópia em Base64 fica em
-  `rendering/SpriteData.java` (gerada por `tools/gerar_sprites.py`). Se os PNGs não forem encontrados, o jogo usa essa
-  cópia. O console mostra `[SpriteAtlas] sprites pixel art carregados.` quando está tudo certo.
-- **`jogar.sh` / `jogar.bat`**: quando a pasta `src/` existe, o jogo é recompilado a cada abertura. Antes, os scripts
-  abriam um `fade-to-black.jar` antigo se ele já existisse, e o jogo subia na versão velha (personagens quadrados).
