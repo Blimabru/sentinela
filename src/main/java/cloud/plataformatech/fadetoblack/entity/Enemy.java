@@ -45,6 +45,13 @@ public class Enemy {
     private int pathCost = 0;
     private int heuristicDistance = 0;
 
+    // --- Vida e reação a golpes ---
+    private final double maxHealth;
+    private double health;
+    // Brilho branco ao ser atingido (segundos restantes)
+    private static final double HIT_FLASH_TIME = 0.12;
+    private double hitFlashTimer = 0.0;
+
     /**
      * Construtor retrocompatível que cria um agente padrão do arquétipo {@link EnemyArchetype#DEMON}.
      *
@@ -73,6 +80,13 @@ public class Enemy {
         this.currentSpeed = archetype.getBaseSpeed();
         // Pré-carrega o timer no limite de atraso para forçar o cálculo da primeira rota logo no 1º tick
         this.pathCalculationTimer = archetype.getRecalculationDelay();
+        // Resistência por arquétipo: o Demônio é o mais robusto, o Morcego o mais frágil
+        this.maxHealth = switch (archetype) {
+            case DEMON -> 90.0;
+            case BAT -> 40.0;
+            case GHOST -> 50.0;
+        };
+        this.health = this.maxHealth;
     }
 
     /**
@@ -85,6 +99,7 @@ public class Enemy {
     public void update(double deltaTime, double targetX, double targetY) {
         // Multiplica por 5.0 rad/s para obter batimento de asas e flutuação fluidos no Renderer
         animationTimer += deltaTime * 5.0;
+        hitFlashTimer = Math.max(0.0, hitFlashTimer - deltaTime);
         pathCalculationTimer += deltaTime;
 
         // Amostra o tile exatamente sob o centro geométrico da hitbox do agente
@@ -377,5 +392,39 @@ public class Enemy {
      */
     public double getAnimationTimer() {
         return animationTimer;
+    }
+
+    // ==========================================================================
+    // VIDA
+    // ==========================================================================
+
+    /** @return Vida atual. */
+    public double getHealth() {
+        return health;
+    }
+
+    /** @return Vida máxima do arquétipo. */
+    public double getMaxHealth() {
+        return maxHealth;
+    }
+
+    /** @return {@code true} quando a vida chegou a zero. */
+    public boolean isDead() {
+        return health <= 0.0;
+    }
+
+    /** @return Intensidade do brilho de impacto, de 0 (nenhum) a 1 (recém-atingido). */
+    public double getHitFlash() {
+        return hitFlashTimer / HIT_FLASH_TIME;
+    }
+
+    /**
+     * Aplica dano e liga o brilho de impacto.
+     *
+     * @param amount Pontos de vida a remover (negativos são ignorados).
+     */
+    public void takeDamage(double amount) {
+        health = Math.max(0.0, health - Math.max(0.0, amount));
+        hitFlashTimer = HIT_FLASH_TIME;
     }
 }

@@ -38,6 +38,48 @@ public class Player {
     private int currentTerrainCost = 1;
     private String statusEffect = "NORMAL";
 
+    // --- Atributos vitais exibidos na HUD gótica ---
+    // Vida: quando chega a zero o Paladino tomba (reservado para regras de combate futuras)
+    private final double maxHealth = 100.0;
+    private double health = 100.0;
+    // Fé na Luz: funciona como experiência; o Paladino começa desesperançado e a recupera
+    // purgando o mal ou encontrando relíquias, conforme o documento de temática
+    private final double maxFaith = 100.0;
+    private double faith = 0.0;
+
+    // --- Combate: valores de equilíbrio (centralizados para fácil ajuste) ---
+    /** Fé gerada a cada inimigo atingido pelo golpe corpo a corpo. */
+    public static final double FAITH_PER_ATTACK = 20.0;
+    /** Dano do golpe corpo a corpo. */
+    public static final double MELEE_DAMAGE = 25.0;
+    /** Intervalo mínimo entre golpes, em segundos. */
+    public static final double ATTACK_COOLDOWN = 0.40;
+    /** Alcance do golpe além da hitbox, em pixels (curto alcance, ~1 tile). */
+    public static final double MELEE_REACH = 34.0;
+    /** Largura da zona de golpe perpendicular à direção, em pixels. */
+    public static final double MELEE_SPAN = 48.0;
+    /** Custo em Fé da magia de cura [Q]. */
+    public static final double HEAL_COST = 50.0;
+    /** Vida restaurada pela cura. */
+    public static final double HEAL_AMOUNT = 30.0;
+    /** Custo em Fé do Raio de Luz [E]. */
+    public static final double BOLT_COST = 20.0;
+
+    /** Dano que cada inimigo causa ao encostar no Paladino. */
+    public static final double CONTACT_DAMAGE = 20.0;
+    /** Imunidade após levar dano, em segundos (evita perder vida a cada quadro). */
+    public static final double HURT_INVULNERABILITY = 1.0;
+
+    private static final double SWING_TIME = 0.18;
+    private static final double HEAL_FX_TIME = 0.70;
+
+    // Direção atual da mira (definida pelo cursor) e temporizadores de combate/efeitos
+    private Direction facing = Direction.DOWN;
+    private double attackCooldownTimer = 0.0;
+    private double swingTimer = 0.0;
+    private double healFxTimer = 0.0;
+    private double hurtTimer = 0.0;
+
     /**
      * Instancia o jogador nas coordenadas lógicas fornecidas.
      *
@@ -299,5 +341,170 @@ public class Player {
      */
     public String getStatusEffect() {
         return statusEffect;
+    }
+
+    // ==========================================================================
+    // VIDA E FÉ (alimentam a HUD temática)
+    // ==========================================================================
+
+    /** @return Pontos de vida atuais, entre 0 e {@link #getMaxHealth()}. */
+    public double getHealth() {
+        return health;
+    }
+
+    /** @return Capacidade máxima de vida. */
+    public double getMaxHealth() {
+        return maxHealth;
+    }
+
+    /** @return Fé na Luz atual, entre 0 e {@link #getMaxFaith()}. */
+    public double getFaith() {
+        return faith;
+    }
+
+    /** @return Capacidade máxima de fé. */
+    public double getMaxFaith() {
+        return maxFaith;
+    }
+
+    /**
+     * Aplica dano ao Paladino, limitando a vida em zero.
+     *
+     * @param amount Pontos de vida a remover (valores negativos são ignorados).
+     */
+    public void takeDamage(double amount) {
+        health = Math.max(0.0, health - Math.max(0.0, amount));
+    }
+
+    /**
+     * Restaura vida, limitada ao máximo.
+     *
+     * @param amount Pontos de vida a recuperar (valores negativos são ignorados).
+     */
+    public void heal(double amount) {
+        health = Math.min(maxHealth, health + Math.max(0.0, amount));
+    }
+
+    /**
+     * Concede Fé na Luz (purgar inimigos, relíquias, altares), limitada ao máximo.
+     *
+     * @param amount Pontos de fé a ganhar (valores negativos são ignorados).
+     */
+    public void gainFaith(double amount) {
+        faith = Math.min(maxFaith, faith + Math.max(0.0, amount));
+    }
+
+    // ==========================================================================
+    // COMBATE
+    // ==========================================================================
+
+    /** @return Centro horizontal da hitbox. */
+    public double getCenterX() {
+        return x + width / 2.0;
+    }
+
+    /** @return Centro vertical da hitbox. */
+    public double getCenterY() {
+        return y + height / 2.0;
+    }
+
+    /** Avança os temporizadores de recarga e de efeitos visuais de combate. */
+    public void tickCombat(double deltaTime) {
+        attackCooldownTimer = Math.max(0.0, attackCooldownTimer - deltaTime);
+        swingTimer = Math.max(0.0, swingTimer - deltaTime);
+        healFxTimer = Math.max(0.0, healFxTimer - deltaTime);
+        hurtTimer = Math.max(0.0, hurtTimer - deltaTime);
+    }
+
+    /** @return Direção cardeal para a qual o Paladino está mirando. */
+    public Direction getFacing() {
+        return facing;
+    }
+
+    /** Atualiza a direção da mira (chamado a cada quadro a partir do cursor). */
+    public void setFacing(Direction direction) {
+        this.facing = direction;
+    }
+
+    /** @return {@code true} se a recarga do golpe terminou. */
+    public boolean canAttack() {
+        return attackCooldownTimer <= 0.0;
+    }
+
+    /** Inicia um golpe: trava a recarga e dispara a animação do corte. */
+    public void beginAttack() {
+        attackCooldownTimer = ATTACK_COOLDOWN;
+        swingTimer = SWING_TIME;
+    }
+
+    /** @return Progresso do corte de 0 a 1, ou -1 se não há golpe em andamento. */
+    public double getSwingProgress() {
+        return swingTimer > 0.0 ? 1.0 - swingTimer / SWING_TIME : -1.0;
+    }
+
+    /** Dispara o efeito visual da cura. */
+    public void triggerHealFx() {
+        healFxTimer = HEAL_FX_TIME;
+    }
+
+    /** @return Progresso do efeito de cura de 0 a 1, ou -1 se inativo. */
+    public double getHealFxProgress() {
+        return healFxTimer > 0.0 ? 1.0 - healFxTimer / HEAL_FX_TIME : -1.0;
+    }
+
+    /**
+     * Gasta Fé se houver saldo suficiente.
+     *
+     * @return {@code true} se o custo foi pago; {@code false} (sem alterar a Fé) se faltou saldo.
+     */
+    public boolean spendFaith(double cost) {
+        if (faith < cost) {
+            return false;
+        }
+        faith -= cost;
+        return true;
+    }
+
+    /**
+     * Retângulo do golpe corpo a corpo na direção atual, colado à hitbox do jogador.
+     *
+     * @return {@code {x, y, largura, altura}} no espaço lógico.
+     */
+    public double[] getMeleeHitbox() {
+        double cx = getCenterX();
+        double cy = getCenterY();
+        return switch (facing) {
+            case RIGHT -> new double[]{x + width, cy - MELEE_SPAN / 2.0, MELEE_REACH, MELEE_SPAN};
+            case LEFT -> new double[]{x - MELEE_REACH, cy - MELEE_SPAN / 2.0, MELEE_REACH, MELEE_SPAN};
+            case UP -> new double[]{cx - MELEE_SPAN / 2.0, y - MELEE_REACH, MELEE_SPAN, MELEE_REACH};
+            case DOWN -> new double[]{cx - MELEE_SPAN / 2.0, y + height, MELEE_SPAN, MELEE_REACH};
+        };
+    }
+
+    /**
+     * Recebe um golpe de inimigo, respeitando a imunidade temporária pós-dano.
+     *
+     * @param amount Dano a aplicar.
+     * @return {@code true} se o dano foi aplicado; {@code false} se estava imune.
+     */
+    public boolean hurt(double amount) {
+        if (hurtTimer > 0.0) {
+            return false;
+        }
+        takeDamage(amount);
+        hurtTimer = HURT_INVULNERABILITY;
+        return true;
+    }
+
+    /** @return Intensidade do brilho de dano, de 1 (recém-ferido) a 0 (sem efeito). */
+    public double getHurtFlash() {
+        return hurtTimer / HURT_INVULNERABILITY;
+    }
+
+    /** Restaura vida total e zera a Fé (usado ao despertar após cair em combate). */
+    public void restoreAfterDeath() {
+        health = maxHealth;
+        faith = 0.0;
+        hurtTimer = HURT_INVULNERABILITY;
     }
 }

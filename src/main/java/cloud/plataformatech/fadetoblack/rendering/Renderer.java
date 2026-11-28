@@ -46,6 +46,11 @@ public class Renderer {
     // 2 = Oculto (desativa HUDs individuais para visualização limpa do cenário)
     private int hudDetailLevel = 0;
 
+    // HUD temática de jogador (orbes de Vida/Fé, bioma, ameaças, avisos)
+    private final GameHud gameHud = new GameHud();
+    // Efeitos de combate: golpe, Raio de Luz, cura e barras de vida dos inimigos
+    private final CombatEffects combatEffects = new CombatEffects();
+
     /**
      * Vincula o renderizador ao contexto gráfico do Canvas principal da cena.
      *
@@ -108,14 +113,17 @@ public class Renderer {
             drawEnemy(enemy);
         }
 
+        // 5b. Efeitos de combate acima dos sprites e abaixo dos painéis de telemetria
+        combatEffects.render(gc, world, deltaTime);
+
         // 6. Camada diagnóstica local: painéis overhead desenhados acima dos personagens para leitura legível
         drawPlayerOverheadHUD(world.getPlayer());
         for (Enemy enemy : world.getEnemies()) {
             drawEnemyOverheadHUD(enemy);
         }
 
-        // 7. Camada de interface global (primeiro plano absoluto): cabeçalho de sistema e notificações
-        drawGlobalTelemetryHeader(world, deltaTime);
+        // 7. Camada de interface global (primeiro plano absoluto): HUD gótica do jogador e avisos
+        gameHud.render(gc, world, deltaTime, hudDetailLevel == 0);
     }
 
     // ==========================================================================
@@ -548,7 +556,7 @@ public class Renderer {
 
             // Clamping rígido dentro da área lógica útil (800x600) com margem de segurança de 6 px
             boxX = Math.max(6, Math.min(GameApplication.WIDTH - boxW - 6, boxX));
-            boxY = Math.min(GameApplication.HEIGHT - boxH - 6, boxY);
+            boxY = Math.min(GameApplication.HEIGHT - boxH - 46, boxY);
 
             // Cartão translúcido escuro com borda colorida na identidade do arquétipo
             gc.setFill(Color.web("#0b090a", 0.90));
@@ -626,7 +634,7 @@ public class Renderer {
 
         // Restringe horizontal e verticalmente dentro das margens visíveis da tela
         boxX = Math.max(6, Math.min(GameApplication.WIDTH - boxW - 6, boxX));
-        boxY = Math.min(GameApplication.HEIGHT - boxH - 6, boxY);
+        boxY = Math.min(GameApplication.HEIGHT - boxH - 46, boxY);
 
         gc.setFill(Color.web("#0b090a", 0.88));
         gc.fillRoundRect(boxX, boxY, boxW, boxH, 6, 6);
@@ -652,68 +660,5 @@ public class Renderer {
         gc.setFill(speedColor);
         gc.fillText(String.format("Vel: %.0f/%.0f px/s | %s",
                 player.getCurrentSpeed(), player.getBaseSpeed(), player.getStatusEffect()), boxX + 6, boxY + 39);
-    }
-
-    // ==========================================================================
-    // 7. BARRA SUPERIOR DE TELEMETRIA GLOBAL E NOTIFICAÇÕES
-    // ==========================================================================
-    /**
-     * Renderiza o painel fixo no topo ({@code 800 x 34 px}) com identificação do projeto e bioma,
-     * taxa instantânea de quadros por segundo (FPS), passo temporal ({@code deltaTime}), atalhos de teclado
-     * e o toast de notificação temporário centralizado logo abaixo do cabeçalho.
-     *
-     * @param world     Mundo ativo fornecendo mapa, lista de inimigos e notificação pendente.
-     * @param deltaTime Intervalo do quadro em segundos (protegido contra divisão por zero).
-     */
-    private void drawGlobalTelemetryHeader(GameWorld world, double deltaTime) {
-        // Fundo escuro semitransparente de 34 px ao longo de toda a largura superior
-        gc.setFill(Color.web("#050505", 0.90));
-        gc.fillRect(0, 0, GameApplication.WIDTH, 34);
-
-        // Filete separador inferior delimitando a área de instrumentação
-        gc.setStroke(Color.web("#2b2d42"));
-        gc.setLineWidth(1.0);
-        gc.strokeLine(0, 34, GameApplication.WIDTH, 34);
-
-        gc.setFont(Font.font("Consolas", FontWeight.BOLD, 11));
-        gc.setTextAlign(TextAlignment.LEFT);
-
-        // Coluna esquerda: título do sistema e bioma em execução
-        gc.setFill(Color.web("#ffd166"));
-        gc.fillText("PROJECT FADE TO BLACK", 12, 16);
-
-        gc.setFont(Font.font("Consolas", FontWeight.NORMAL, 10));
-        gc.setFill(Color.web("#a8dadc"));
-        gc.fillText(String.format("MAPA: %s", world.getTileMap().getCurrentMapType().getTitle().toUpperCase()), 12, 28);
-
-        // Coluna central: FPS protegido contra divisão por zero caso deltaTime tenda a zero
-        int fps = (int) (1.0 / Math.max(0.0001, deltaTime));
-        gc.setFill(Color.web("#e0e1dd"));
-        gc.fillText(String.format("FPS: %d | Delta: %.3fs | Agentes IA: %d/3 Ativos",
-                fps, deltaTime, world.getEnemies().size()), 260, 20);
-
-        // Coluna direita: referência rápida de comandos interativos
-        gc.setFill(Color.web("#ced4da"));
-        gc.fillText("[E] Acionar Portão | [H] HUD IA | [T] Trocar Mapa", 520, 20);
-
-        // Faixa flutuante de notificação temporária exibida em transições e acionamentos manuais
-        String notification = world.getLastNotification();
-        if (notification != null) {
-            double notifW = 320;
-            double notifH = 22;
-            double nx = (GameApplication.WIDTH - notifW) / 2.0;
-            double ny = 40;
-
-            gc.setFill(Color.web("#000000", 0.85));
-            gc.fillRoundRect(nx, ny, notifW, notifH, 6, 6);
-            gc.setStroke(Color.web("#48cae4"));
-            gc.setLineWidth(1.0);
-            gc.strokeRoundRect(nx, ny, notifW, notifH, 6, 6);
-
-            gc.setFill(Color.web("#48cae4"));
-            gc.setFont(Font.font("Consolas", FontWeight.BOLD, 10));
-            gc.setTextAlign(TextAlignment.CENTER);
-            gc.fillText(notification, GameApplication.WIDTH / 2.0, ny + 15);
-        }
     }
 }
