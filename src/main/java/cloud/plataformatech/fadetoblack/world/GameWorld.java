@@ -1,8 +1,10 @@
 package cloud.plataformatech.fadetoblack.world;
 
+import cloud.plataformatech.fadetoblack.entity.Direction;
 import cloud.plataformatech.fadetoblack.entity.Enemy;
 import cloud.plataformatech.fadetoblack.entity.EnemyArchetype;
 import cloud.plataformatech.fadetoblack.entity.Player;
+import cloud.plataformatech.fadetoblack.entity.Projectile;
 import cloud.plataformatech.fadetoblack.input.InputManager;
 import javafx.scene.input.KeyCode;
 
@@ -27,7 +29,12 @@ public class GameWorld {
     // Matriz do mapa corrente com bioma, terrenos, obstáculos e portais
     private final TileMap tileMap;
 
-    // Trava edge-trigger para evitar disparos contínuos ao manter E ou ESPAÇO pressionados
+    // Raios de Luz em voo
+    private final List<Projectile> projectiles = new ArrayList<>();
+
+    // Travas edge-trigger: uma ação por pressionamento de ESPAÇO (portões), Q (cura) e E (Raio de Luz)
+    private boolean spaceKeyWasPressed = false;
+    private boolean qKeyWasPressed = false;
     private boolean eKeyWasPressed = false;
     // Mensagem de aviso temporária renderizada em destaque na HUD superior
     private String lastNotification = "Bem-vindo ao Project Fade to Black";
@@ -91,6 +98,7 @@ public class GameWorld {
      */
     public void changeMap(MapType newMap, int targetCol, int targetRow) {
         tileMap.loadMap(newMap);
+        projectiles.clear();
         player.setPosition(targetCol * TileMap.TILE_SIZE, targetRow * TileMap.TILE_SIZE);
         // Evita disparo em cascata caso o ponto de chegada fique próximo a outro portal
         player.triggerPortalCooldown();
@@ -115,12 +123,15 @@ public class GameWorld {
         // 2. Processa movimentação, física de terreno e colisões AABB do protagonista
         player.update(deltaTime, input, tileMap);
 
-        // 3. Detecta acionamento manual de obstáculo próximo via borda de subida em [E] ou [ESPAÇO]
-        boolean ePressed = input.isKeyPressed(KeyCode.E) || input.isKeyPressed(KeyCode.SPACE);
-        if (ePressed && !eKeyWasPressed) {
+        // 3. Detecta acionamento manual de obstáculo próximo via borda de subida em [ESPAÇO]
+        boolean spacePressed = input.isKeyPressed(KeyCode.SPACE);
+        if (spacePressed && !spaceKeyWasPressed) {
             toggleNearestObstacle();
         }
-        eKeyWasPressed = ePressed;
+        spaceKeyWasPressed = spacePressed;
+
+        // 3b. Combate: golpe (mouse), cura [Q], Raio de Luz [E], projéteis e remoção de inimigos mortos
+        updateCombat(deltaTime, input);
 
         // 4. Verifica colisão central com portais interdimensionais respeitando o cooldown pós-viagem
         if (player.canTeleport()) {
@@ -140,6 +151,117 @@ public class GameWorld {
             }
             enemy.update(deltaTime, player.getX(), player.getY());
         }
+
+        // 6. Contato com inimigos causa dano ao Paladino; se a vida zerar, ele desperta no início do bioma
+        resolveEnemyContact();
+    }
+
+    /**
+     * Aplica {@link Player#CONTACT_DAMAGE} quando um inimigo sobrepõe o Paladino (hitboxes reduzidas em
+     * 4 px por lado, para que só encostões reais machuquem). Zerar a vida reinicia o bioma atual.
+     */
+    private void resolveEnemyContact() {
+        double inset = 4.0;
+        for (Enemy enemy : enemies) {
+            boolean touching = player.getX() + inset < enemy.getX() + enemy.getWidth() - inset
+                    && player.getX() + player.getWidth() - inset > enemy.getX() + inset
+                    && player.getY() + inset < enemy.getY() + enemy.getHeight() - inset
+                    && player.getY() + player.getHeight() - inset > enemy.getY() + inset;
+            if (touching) {
+                player.hurt(Player.CONTACT_DAMAGE);
+            }
+        }
+
+        if (player.getHealth() <= 0.0) {
+            changeMap(tileMap.getCurrentMapType(), 4, 7);
+            player.restoreAfterDeath();
+            setNotification("O Paladino tombou... e desperta nas trevas outra vez");
+        }
+    }
+
+    // ==========================================================================
+    // COMBATE
+    // ==========================================================================
+
+    /**
+     * Resolve o combate do quadro: mira pelo cursor, golpe corpo a corpo (gera Fé ao acertar), cura e Raio de Luz.
+     */
+    private void updateCombat(double deltaTime, InputManager input) {
+        player.tickCombat(deltaTime);
+
+        // A mira segue o cursor continuamente, travada nas quatro direções
+        Direction aim = Direction.fromVector(
+                input.getMouseX() - player.getCenterX(),
+                input.getMouseY() - player.getCenterY());
+        player.setFacing(aim);
+
+        // Golpe corpo a corpo: concede Fé apenas por inimigo atingido
+        if (player.canAttack() && input.consumeAttackRequest()) {
+            player.beginAttack();
+            double[] hit = player.getMeleeHitbox();
+            for (Enemy enemy : enemies) {
+                if (hit[0] < enemy.getX() + enemy.getWidth() && hit[0] + hit[2] > enemy.getX()
+                        && hit[1] < enemy.getY() + enemy.getHeight() && hit[1] + hit[3] > enemy.getY()) {
+                    enemy.takeDamage(Player.MELEE_DAMAGE);
+                    player.gainFaith(Player.FAITH_PER_ATTACK);
+                }
+            }
+        }
+
+        // [Q] Cura
+        boolean qPressed = input.isKeyPressed(KeyCode.Q);
+        if (qPressed && !qKeyWasPressed) {
+            castHeal();
+        }
+        qKeyWasPressed = qPressed;
+
+        // [E] Raio de Luz
+        boolean ePressed = input.isKeyPressed(KeyCode.E);
+        if (ePressed && !eKeyWasPressed) {
+            castLightBolt(aim);
+        }
+        eKeyWasPressed = ePressed;
+
+        for (Projectile projectile : projectiles) {
+            projectile.update(deltaTime, tileMap, enemies);
+        }
+        projectiles.removeIf(p -> !p.isAlive());
+        enemies.removeIf(Enemy::isDead);
+    }
+
+    /** Cura do Paladino ({@link Player#HEAL_COST} de Fé). Não gasta Fé se a vida já está cheia. */
+    private void castHeal() {
+        if (player.getHealth() >= player.getMaxHealth()) {
+            setNotification("Sua vida já está cheia");
+            return;
+        }
+        if (!player.spendFaith(Player.HEAL_COST)) {
+            setNotification("Fé insuficiente: a Cura custa " + (int) Player.HEAL_COST);
+            return;
+        }
+        player.heal(Player.HEAL_AMOUNT);
+        player.triggerHealFx();
+    }
+
+    /** Raio de Luz de longo alcance ({@link Player#BOLT_COST} de Fé) na direção da mira. */
+    private void castLightBolt(Direction aim) {
+        if (!player.spendFaith(Player.BOLT_COST)) {
+            setNotification("Fé insuficiente: o Raio de Luz custa " + (int) Player.BOLT_COST);
+            return;
+        }
+        projectiles.add(new Projectile(
+                player.getCenterX() + aim.getDx() * 18.0,
+                player.getCenterY() + aim.getDy() * 18.0,
+                aim));
+    }
+
+    /**
+     * Retorna os Raios de Luz em voo.
+     *
+     * @return Lista dos projéteis ativos.
+     */
+    public List<Projectile> getProjectiles() {
+        return projectiles;
     }
 
     /**
