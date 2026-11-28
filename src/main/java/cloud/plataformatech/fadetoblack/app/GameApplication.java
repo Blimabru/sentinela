@@ -4,7 +4,6 @@ import cloud.plataformatech.fadetoblack.core.GameEngine;
 import cloud.plataformatech.fadetoblack.world.MapType;
 import javafx.application.Application;
 import javafx.application.Platform;
-import javafx.beans.value.ChangeListener;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Scene;
 import javafx.scene.canvas.Canvas;
@@ -15,7 +14,7 @@ import javafx.stage.Stage;
 import java.util.List;
 
 /**
- * Ponto de entrada da camada JavaFX para a aventura medieval.
+ * Ponto de entrada da camada JavaFX para o {@code Project Fade to Black}.
  *
  * <p>Orquestra a criação da janela gráfica ({@link Stage}), a resolução lógica base vs. escala HiDPI,
  * a inicialização do {@link GameEngine} e o roteamento opcional para geração automatizada de
@@ -42,80 +41,66 @@ public class GameApplication extends Application {
      */
     @Override
     public void start(Stage primaryStage) {
-        primaryStage.setTitle("Sentinela Medieval - Aventura 2D");
+        primaryStage.setTitle("Project Fade to Black - IA & Telemetria");
 
         // Verifica antecipadamente se foi solicitado o modo headless/CLI de capturas
         List<String> rawArgs = getParameters().getRaw();
         boolean captureMode = rawArgs.contains("--capture-screenshots");
 
-        // Lê a propriedade JVM opcional '-Drender.scale' (ex.: 2.00 no Docker/Xvfb HiDPI).
-        // Quando omitida em execução desktop interativa (ex.: mvn javafx:run ou duplo clique),
-        // calcula automaticamente a escala ideal para ocupar ~88% da área útil do monitor mantendo 4:3.
+        Rectangle2D screenBounds = Screen.getPrimary().getVisualBounds();
         double renderScale = 1.0;
-        String scaleProp = System.getProperty("render.scale");
-        if (scaleProp != null && !scaleProp.isBlank()) {
-            try {
-                renderScale = Math.max(1.0, Double.parseDouble(scaleProp.trim()));
-            } catch (NumberFormatException ignored) {
-                renderScale = 1.0;
+        if (!captureMode) {
+            double fitScale = Math.min(screenBounds.getWidth() / WIDTH,
+                    screenBounds.getHeight() / HEIGHT);
+            renderScale = fitScale * 0.9;
+            String scaleProp = System.getProperty("render.scale");
+            if (scaleProp != null && !scaleProp.isBlank()) {
+                try {
+                    renderScale = Double.parseDouble(scaleProp.trim());
+                } catch (NumberFormatException exception) {
+                    throw new IllegalArgumentException("A propriedade render.scale deve ser numérica.", exception);
+                }
             }
-        } else if (!captureMode) {
-            Rectangle2D visualBounds = Screen.getPrimary().getVisualBounds();
-            double autoFitScale = Math.min((visualBounds.getWidth() * 0.88) / WIDTH,
-                                           (visualBounds.getHeight() * 0.88) / HEIGHT);
-            renderScale = Math.max(1.0, autoFitScale);
         }
 
-        // Calcula as dimensões físicas iniciais do Canvas (ex.: 1600x1200 em escala 2.0x).
-        // Dimensionar o backing buffer diretamente permite ao Renderer aplicar transformação afim no
-        // GraphicsContext e desenhar vetores e fontes nítidos sem borramento bitmap.
-        int canvasWidth = (int) Math.round(WIDTH * renderScale);
-        int canvasHeight = (int) Math.round(HEIGHT * renderScale);
+        double sceneWidth = WIDTH * renderScale;
+        double sceneHeight = HEIGHT * renderScale;
 
-        // Utiliza StackPane com fundo escuro para centralizar o Canvas e habilitar redimensionamento
-        // responsivo (incluindo janela maximizada) mantendo a proporção 4:3 com faixas laterais discretas
+        // A área de jogo acompanha toda a janela. O renderizador converte as coordenadas
+        // lógicas 800x600 para o tamanho atual do Canvas em cada quadro.
         StackPane root = new StackPane();
         root.setMinSize(0, 0);
+        root.setFocusTraversable(true);
         root.setStyle("-fx-background-color: #050505;");
-        Scene scene = new Scene(root, canvasWidth, canvasHeight);
+        Scene scene = new Scene(root, sceneWidth, sceneHeight);
         primaryStage.setScene(scene);
 
-        Canvas canvas = new Canvas(canvasWidth, canvasHeight);
+        Canvas canvas = new Canvas(WIDTH, HEIGHT);
+        canvas.setFocusTraversable(true);
         root.getChildren().add(canvas);
 
-        // Conecta a cena (captura de teclado) e o canvas (superfície de desenho) ao motor principal
-        GameEngine engine = new GameEngine(scene, canvas);
-
         if (captureMode) {
+            GameEngine engine = new GameEngine(scene, canvas);
             System.out.println("[Automated Capture] Iniciando geração de capturas de tela do projeto...");
+            engine.startGame();
             generateScreenshots(engine);
             // Encerra a thread gráfica JavaFX imediatamente após gerar os arquivos sem abrir janela
             Platform.exit();
             return;
         }
 
-        // Redimensiona dinamicamente o buffer físico do Canvas sempre que o usuário ajustar ou maximizar
-        // a janela, preservando a proporção 4:3 e garantindo renderização vetorial nítida em tempo real
-        ChangeListener<Number> resizeListener = (obs, oldVal, newVal) -> {
-            double sw = scene.getWidth();
-            double sh = scene.getHeight();
-            if (sw > 0 && sh > 0) {
-                double fitScale = Math.min(sw / WIDTH, sh / HEIGHT);
-                canvas.setWidth(Math.max(1.0, WIDTH * fitScale));
-                canvas.setHeight(Math.max(1.0, HEIGHT * fitScale));
-            }
-        };
-        scene.widthProperty().addListener(resizeListener);
-        scene.heightProperty().addListener(resizeListener);
+        canvas.widthProperty().bind(root.widthProperty());
+        canvas.heightProperty().bind(root.heightProperty());
 
-        // Impede colapso excessivo da janela e centraliza em execuções desktop
-        primaryStage.setMinWidth(WIDTH / 2.0);
-        primaryStage.setMinHeight(HEIGHT / 2.0);
+        Runnable focusCanvas = () -> Platform.runLater(canvas::requestFocus);
+        GameEngine engine = new GameEngine(scene, canvas,
+                () -> Platform.runLater(primaryStage::close), focusCanvas);
+
+        primaryStage.sizeToScene();
         primaryStage.centerOnScreen();
-
-        // Modo de execução normal interativo: inicia o AnimationTimer e exibe a janela
         engine.start();
         primaryStage.show();
+        Platform.runLater(canvas::requestFocus);
     }
 
     /**

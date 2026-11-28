@@ -8,7 +8,7 @@ import cloud.plataformatech.fadetoblack.world.TileMap;
 import java.util.List;
 
 /**
- * Entidade de Inteligência Artificial autônoma que persegue o guerreiro.
+ * Entidade de Inteligência Artificial autônoma responsável por perseguir o jogador.
  *
  * <p>Cada agente instancia seu próprio {@link AStarPathfinder} parametrizado pelas regras de
  * {@link EnemyArchetype}, combina replanejamento periódico com detecção antecipada de bloqueios
@@ -21,7 +21,6 @@ public class Enemy {
     // Coordenadas de canto superior esquerdo no espaço lógico (800x600)
     private double x;
     private double y;
-    private Direction facingDirection = Direction.DOWN;
     // Dimensões reduzidas em relação ao tile (32 vs 40 px) para garantir folga de 4 px nas bordas de corredores
     private final double width = 32.0;
     private final double height = 32.0;
@@ -34,7 +33,6 @@ public class Enemy {
     // Acumuladores temporais para cadência de recálculo A* e oscilação de sprites animados
     private double pathCalculationTimer = 0.0;
     private double animationTimer = 0.0;
-    private boolean retreatingFromTarget = false;
 
     // --- Métricas de Telemetria e Diagnóstico da IA ---
     private String aiState = "INICIANDO";
@@ -47,15 +45,22 @@ public class Enemy {
     private int pathCost = 0;
     private int heuristicDistance = 0;
 
+    // --- Vida e reação a golpes ---
+    private final double maxHealth;
+    private double health;
+    // Brilho branco ao ser atingido (segundos restantes)
+    private static final double HIT_FLASH_TIME = 0.12;
+    private double hitFlashTimer = 0.0;
+
     /**
-     * Construtor que cria um agente padrão do arquétipo {@link EnemyArchetype#WOLF}.
+     * Construtor retrocompatível que cria um agente padrão do arquétipo {@link EnemyArchetype#DEMON}.
      *
      * @param startX  Posição horizontal inicial em pixels.
      * @param startY  Posição vertical inicial em pixels.
      * @param tileMap Referência à grade do mapa ativo.
      */
     public Enemy(double startX, double startY, TileMap tileMap) {
-        this(EnemyArchetype.WOLF, startX, startY, tileMap);
+        this(EnemyArchetype.DEMON, startX, startY, tileMap);
     }
 
     /**
@@ -75,6 +80,13 @@ public class Enemy {
         this.currentSpeed = archetype.getBaseSpeed();
         // Pré-carrega o timer no limite de atraso para forçar o cálculo da primeira rota logo no 1º tick
         this.pathCalculationTimer = archetype.getRecalculationDelay();
+        // Resistência por arquétipo: o Demônio é o mais robusto, o Morcego o mais frágil
+        this.maxHealth = switch (archetype) {
+            case DEMON -> 90.0;
+            case BAT -> 40.0;
+            case GHOST -> 50.0;
+        };
+        this.health = this.maxHealth;
     }
 
     /**
@@ -85,8 +97,9 @@ public class Enemy {
      * @param targetY   Coordenada Y do alvo (jogador) em pixels.
      */
     public void update(double deltaTime, double targetX, double targetY) {
-        // Avança a fase usada para animar as asas do dragão no Renderer.
+        // Multiplica por 5.0 rad/s para obter batimento de asas e flutuação fluidos no Renderer
         animationTimer += deltaTime * 5.0;
+        hitFlashTimer = Math.max(0.0, hitFlashTimer - deltaTime);
         pathCalculationTimer += deltaTime;
 
         // Amostra o tile exatamente sob o centro geométrico da hitbox do agente
@@ -104,43 +117,34 @@ public class Enemy {
         double effectiveBaseSpeed = archetype.getBaseSpeed();
         double distToPlayer = Math.hypot((targetX - this.x), (targetY - this.y));
 
-        switch (archetype) {
-            case WOLF -> this.aiState = "PERSEGUINDO";
-            case ZOMBIE -> this.aiState = "AVANÇO CONSTANTE";
-            case SORCERER -> this.aiState = distToPlayer < 150.0 ? "MANTENDO DISTÂNCIA" : "APROXIMANDO-SE";
-            case DRAGON -> this.aiState = "VOANDO";
+        if (archetype == EnemyArchetype.DEMON) {
+            // Máquina de estados tática do Demônio: ao entrar em alcance de emboscada (< 160 px),
+            // ativa estado de Fúria Melee com bônus de +30% sobre a velocidade nominal
+            if (distToPlayer < 160.0) {
+                effectiveBaseSpeed *= 1.30;
+                this.aiState = "FÚRIA MELEE";
+            } else {
+                this.aiState = "PERSEGUINDO";
+            }
+        } else if (archetype == EnemyArchetype.BAT) {
+            this.aiState = "ECO-CAÇADA";
+        } else if (archetype == EnemyArchetype.GHOST) {
+            this.aiState = "FLUTUANDO";
         }
 
         // Velocidade linear resultante combinando estado tático e penalidade do terreno
         this.currentSpeed = effectiveBaseSpeed * terrainSpeedFactor;
 
-        // O feiticeiro recua quando o alvo chega perto e para ao alcançar sua faixa de segurança.
-        if (archetype == EnemyArchetype.SORCERER
-                && distToPlayer < 150.0 && distToPlayer > 0.0) {
-            double awayX = (this.x - targetX) / distToPlayer;
-            double awayY = (this.y - targetY) / distToPlayer;
-            double pathTargetX = this.x + awayX * 120.0;
-            double pathTargetY = this.y + awayY * 120.0;
-            if (!retreatingFromTarget || isCurrentPathBlocked()
-                    || pathCalculationTimer >= archetype.getRecalculationDelay()) {
-                recalculatePath(pathTargetX, pathTargetY);
-            }
-            retreatingFromTarget = true;
-            followPath(deltaTime);
-        } else if (archetype == EnemyArchetype.SORCERER && distToPlayer < 220.0) {
-            retreatingFromTarget = false;
-            currentPath = null;
-        } else {
-            retreatingFromTarget = false;
-            double pathTargetX = targetX;
-            double pathTargetY = targetY;
-            if (isCurrentPathBlocked()) {
-                recalculatePath(pathTargetX, pathTargetY);
-            } else if (pathCalculationTimer >= archetype.getRecalculationDelay()) {
-                recalculatePath(pathTargetX, pathTargetY);
-            }
-            followPath(deltaTime);
+        // Replanejamento reativo + periódico: força recálculo imediato caso um obstáculo bloqueie os
+        // próximos nós antes mesmo de expirar o intervalo periódico do arquétipo
+        if (isCurrentPathBlocked()) {
+            recalculatePath(targetX, targetY);
+        } else if (pathCalculationTimer >= archetype.getRecalculationDelay()) {
+            recalculatePath(targetX, targetY);
         }
+
+        // Converte os waypoints discretos do grafo em movimento vetorial contínuo
+        followPath(deltaTime);
     }
 
     /**
@@ -170,15 +174,6 @@ public class Enemy {
         this.nodesExplored = pathfinder.getNodesExplored();
         this.pathCost = pathfinder.getLastPathCost();
         this.heuristicDistance = pathfinder.getLastInitialHCost();
-    }
-
-    /**
-     * Invalida a rota atual para que o próximo ciclo de atualização recalcule um caminho
-     * compatível com a tática do arquétipo.
-     */
-    public void invalidatePath() {
-        currentPath = null;
-        pathCalculationTimer = archetype.getRecalculationDelay();
     }
 
     /**
@@ -222,7 +217,6 @@ public class Enemy {
         double distance = Math.hypot(dx, dy);
 
         if (distance > 3.0) {
-            facingDirection = Direction.fromVector(dx, dy, facingDirection);
             // Vetor unitário (dx/distance, dy/distance) garante velocidade exatamente igual a currentSpeed
             this.x += (dx / distance) * currentSpeed * deltaTime;
             this.y += (dy / distance) * currentSpeed * deltaTime;
@@ -274,14 +268,6 @@ public class Enemy {
         return y;
     }
 
-    public Direction getFacingDirection() {
-        return facingDirection;
-    }
-
-    public boolean isFlying() {
-        return archetype.isFlying();
-    }
-
     /**
      * Retorna a largura da hitbox do agente em pixels.
      *
@@ -310,7 +296,7 @@ public class Enemy {
     }
 
     /**
-     * Retorna o rótulo do estado comportamental atual (ex.: {@code "FRENESI DE CAÇA"}, {@code "MERGULHO"}).
+     * Retorna o rótulo do estado comportamental atual (ex.: {@code "FÚRIA MELEE"}, {@code "ECO-CAÇADA"}).
      *
      * @return Texto identificador do estado tático da IA.
      */
@@ -400,11 +386,45 @@ public class Enemy {
     }
 
     /**
-     * Retorna o acumulador de fase em radianos utilizado na animação procedural das asas.
+     * Retorna o acumulador de fase em radianos utilizado na animação procedural do sprite.
      *
      * @return Valor temporal contínuo de animação.
      */
     public double getAnimationTimer() {
         return animationTimer;
+    }
+
+    // ==========================================================================
+    // VIDA
+    // ==========================================================================
+
+    /** @return Vida atual. */
+    public double getHealth() {
+        return health;
+    }
+
+    /** @return Vida máxima do arquétipo. */
+    public double getMaxHealth() {
+        return maxHealth;
+    }
+
+    /** @return {@code true} quando a vida chegou a zero. */
+    public boolean isDead() {
+        return health <= 0.0;
+    }
+
+    /** @return Intensidade do brilho de impacto, de 0 (nenhum) a 1 (recém-atingido). */
+    public double getHitFlash() {
+        return hitFlashTimer / HIT_FLASH_TIME;
+    }
+
+    /**
+     * Aplica dano e liga o brilho de impacto.
+     *
+     * @param amount Pontos de vida a remover (negativos são ignorados).
+     */
+    public void takeDamage(double amount) {
+        health = Math.max(0.0, health - Math.max(0.0, amount));
+        hitFlashTimer = HIT_FLASH_TIME;
     }
 }

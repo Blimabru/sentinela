@@ -3,7 +3,7 @@ package cloud.plataformatech.fadetoblack.world;
 import javafx.scene.paint.Color;
 
 /**
- * Catálogo dos biomas jogáveis da aventura medieval.
+ * Catálogo dos biomas jogáveis disponíveis no universo de {@code Project Fade to Black}.
  *
  * <p>Centraliza metadados descritivos exibidos na barra global e nas notificações de transição,
  * além das cores atmosféricas empregadas na limpeza do plano de fundo pelo {@code Renderer}.</p>

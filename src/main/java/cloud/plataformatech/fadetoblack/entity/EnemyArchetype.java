@@ -4,7 +4,7 @@ import cloud.plataformatech.fadetoblack.world.Tile;
 import javafx.scene.paint.Color;
 
 /**
- * Catálogo tipado (padrão Strategy baseado em Enumeração) que especifica os quatro arquétipos
+ * Catálogo tipado (padrão Strategy baseado em Enumeração) que especifica os três arquétipos
  * de agentes autônomos presentes na simulação.
  *
  * <p>Cada constante centraliza parâmetros locomotores (velocidade base e cadência de replanejamento
@@ -13,48 +13,34 @@ import javafx.scene.paint.Color;
  */
 public enum EnemyArchetype {
 
-    /** Predador terrestre ágil, com velocidade elevada. */
-    WOLF(
-            "Lobo",
-            "Predador Ágil",
-            165.0,
-            Color.web("#6b4f3a"),
-            Color.web("#d6b98c"),
-            0.25,
-            false
+    /** Combatente terrestre robusto: sofre atrito integral dos terrenos e acelera em combate próximo. */
+    DEMON(
+            "Demônio",
+            "Bruiser Pesado",
+            95.0,
+            Color.web("#d90429"),
+            Color.web("#ff4d6d"),
+            0.35
     ),
 
-    /** Perseguidor terrestre lento, que mantém a perseguição constante. */
-    ZOMBIE(
-            "Zumbi",
-            "Perseguidor Lento",
-            65.0,
-            Color.web("#536b4f"),
-            Color.web("#a3b18a"),
-            0.45,
-            false
+    /** Batedor alado de alta velocidade: mitiga pela metade a penalidade de terrenos viscosos. */
+    BAT(
+            "Morcego",
+            "Predador Alado",
+            135.0,
+            Color.web("#7b2cbf"),
+            Color.web("#c77dff"),
+            0.28
     ),
 
-    /** Feiticeiro terrestre de velocidade moderada, que prefere manter espaço para o alvo. */
-    SORCERER(
-            "Feiticeiro",
-            "Perseguidor Tático",
-            100.0,
-            Color.web("#4c3b78"),
-            Color.web("#b8a1e3"),
-            0.35,
-            false
-    ),
-
-    /** Dragão voador que ignora os modificadores de velocidade e custo dos terrenos caminháveis. */
-    DRAGON(
-            "Dragão",
-            "Predador Voador",
-            120.0,
-            Color.web("#8f2d24"),
-            Color.web("#e07a3f"),
-            0.30,
-            true
+    /** Espectro levitante: trata terrenos difíceis com custo unitário e ignora atrito de solo. */
+    GHOST(
+            "Espírito",
+            "Espectro Flutuante",
+            105.0,
+            Color.web("#00b4d8"),
+            Color.web("#90e0ef"),
+            0.32
     );
 
     // Metadados textuais para painéis de diagnóstico
@@ -62,36 +48,38 @@ public enum EnemyArchetype {
     private final String roleDescription;
     // Velocidade nominal em pixels por segundo sobre terreno neutro (custo 1)
     private final double baseSpeed;
-    // Paleta visual usada nos personagens vetoriais, rotas e bordas da HUD de telemetria
+    // Paleta visual usada no corpo do sprite, pontos nodais e bordas da HUD de telemetria
     private final Color primaryColor;
     private final Color accentColor;
     // Intervalo em segundos entre recálculos periódicos do algoritmo A* (evita picos de CPU por quadro)
     private final double recalculationDelay;
-    private final boolean flying;
 
     EnemyArchetype(String displayName, String roleDescription, double baseSpeed,
-                   Color primaryColor, Color accentColor, double recalculationDelay, boolean flying) {
+                   Color primaryColor, Color accentColor, double recalculationDelay) {
         this.displayName = displayName;
         this.roleDescription = roleDescription;
         this.baseSpeed = baseSpeed;
         this.primaryColor = primaryColor;
         this.accentColor = accentColor;
         this.recalculationDelay = recalculationDelay;
-        this.flying = flying;
     }
 
     /**
      * Traduz o custo nominal de travessia de um {@link Tile} segundo a biologia deste arquétipo.
-     * Esse valor alimenta o cálculo {@code G(n)} no A*, produzindo rotas distintas entre os quatro
-     * agentes sobre o mesmo cenário; o dragão voador não atribui custo extra a terrenos lentos.
+     * Esse valor alimenta o cálculo {@code G(n)} no A*, produzindo rotas distintas entre os três
+     * agentes sobre o mesmo cenário (ex.: o Demônio contorna piche, enquanto o Espírito atravessa em linha reta).
      *
      * @param tile Célula do mapa avaliada durante a expansão de vizinhos no A*.
      * @return Peso inteiro positivo percebido por este arquétipo ao cruzar o tile.
      */
     public int modifyTerrainCost(Tile tile) {
         return switch (this) {
-            case WOLF, ZOMBIE, SORCERER -> tile.getMovementCost();
-            case DRAGON -> 1;
+            // Demônio percebe a resistência plena do solo (custo integral de lama, piche e neve)
+            case DEMON -> tile.getMovementCost();
+            // Morcego voa rente ao solo: reduz penalidades pela metade com arredondamento superior mínimo de 1
+            case BAT -> tile.getMovementCost() > 1 ? Math.max(1, (tile.getMovementCost() + 1) / 2) : 1;
+            // Espírito flutua acima da superfície, avaliando qualquer piso caminhável com custo uniforme 1
+            case GHOST -> 1;
         };
     }
 
@@ -104,13 +92,14 @@ public enum EnemyArchetype {
      */
     public double calculateSpeedFactor(Tile tile) {
         return switch (this) {
-            case WOLF, ZOMBIE, SORCERER -> tile.getSpeedMultiplier();
-            case DRAGON -> 1.0;
+            case DEMON -> tile.getSpeedMultiplier();
+            // O voo do Morcego atenua lentidões em 50% (multiplicador * 1.5), sem ultrapassar 1.0 em terrenos penalizados
+            case BAT -> tile.getSpeedMultiplier() < 1.0
+                    ? Math.min(1.0, tile.getSpeedMultiplier() * 1.5)
+                    : tile.getSpeedMultiplier();
+            // Espírito é imune a atolamento e neve profunda por levitação contínua
+            case GHOST -> 1.0;
         };
-    }
-
-    public boolean isFlying() {
-        return flying;
     }
 
     /**

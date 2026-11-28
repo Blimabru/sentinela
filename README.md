@@ -1,10 +1,6 @@
-# ⚔️ Sentinela Medieval — Perseguição, IA Heurística e Físicas 2D
+# 🗡️ Project Fade to Black — Motor de Simulação, IA Heurística e Físicas 2D
 
-> Um jogo de exploração 2D top-down desenvolvido em **Java 17 e JavaFX**. O jogador controla um guerreiro de armadura, escudo e espada, perseguido por lobos, zumbis, feiticeiros e um dragão voador. A navegação autônoma usa **Busca Heurística Informada ($A^*$)**, com terrenos de custos variáveis, obstáculos dinâmicos e telemetria em tempo real.
->
-> Personagens são desenhados por formas vetoriais no `Canvas` JavaFX; não há sprites externos nem arquivos de imagem de personagem para instalar.
->
-> O guerreiro e os perseguidores têm vistas frontais, traseiras e laterais para `DOWN`, `UP`, `LEFT` e `RIGHT`. A orientação muda com o deslocamento e permanece quando a entidade para.
+> Um simulador de Action RPG 2D top-down desenvolvido integralmente em **Java 17 e JavaFX**. O sistema implementa navegação autônoma multi-agentes baseada em **Busca Heurística Informada ($A^*$)**, modelagem de grafos com pesos variáveis de terreno, perturbações dinâmicas de cenário (portões mecânicos e pontes móveis), topologia multi-biomas interligada por portais e **telemetria em tempo real sobre a cabeça das entidades** para diagnóstico algorítmico contínuo.
 
 ---
 
@@ -29,13 +25,13 @@
 Todas as imagens abaixo foram capturadas diretamente do motor gráfico em execução, demonstrando a convergência dos algoritmos de busca, os diferentes biomas e a instrumentação matemática ativa.
 
 ### 1. Masmorra Sombria — Perseguição Multi-Agente em Malha com Piche
-Demonstração dos quatro perseguidores autônomos. O algoritmo de busca contorna automaticamente o portão central trancado pelo corredor lateral aberto e pondera o alto custo das poças de piche negro.
+Demonstração dos três agentes autônomos perseguindo simultaneamente o jogador. O algoritmo de busca contorna automaticamente o portão central trancado pelo corredor lateral aberto e pondera o alto custo das poças de piche negro.
 ![Masmorra Sombria - Busca A* Multi-Agente](docs/screenshots/1_masmorra_sombras_astar.png)
 
 ---
 
 ### 2. Floresta Corrompida — Rios, Pontes Levadiças e Pântano
-O rio divide a topologia do mapa. A ponte levadiça norte está abaixada (*ABERTO*), permitindo a passagem dos agentes, enquanto a ponte sul erguida (*FECHADO*) atua como barreira intransponível, obrigando o A* a recalcular o trajeto. Lobos, zumbis e feiticeiros sofrem as penalidades de terreno; o dragão ignora a lentidão em terrenos caminháveis.
+O rio divide a topologia do mapa. A ponte levadiça norte está abaixada (*ABERTO*), permitindo a passagem dos agentes, enquanto a ponte sul erguida (*FECHADO*) atua como barreira intransponível, obrigando o A* a recalcular o trajeto. O Demônio tem sua velocidade severamente reduzida ao atravessar o piche.
 ![Floresta Corrompida - Pontes e Terrenos](docs/screenshots/2_floresta_corrompida_pontes.png)
 
 ---
@@ -107,7 +103,7 @@ Um limitador rígido ($\Delta t_{max} = 0.1\text{ s}$) atua como proteção cont
 ## 🗺️ Representação Espacial do Ambiente (TileMap e Colisões AABB)
 
 O universo físico é modelado como uma **Matriz Bidimensional Discreta** de $20 \times 15$ células, onde cada célula mede $40 \times 40\text{ pixels}$. Essa matriz atua simultaneamente como:
-1. **Camada de Renderização Gráfica:** Desenha terrenos e personagens vetoriais no Canvas JavaFX.
+1. **Camada de Renderização Gráfica:** Projeta texturas e detalhes pixel art.
 2. **Camada de Simulação Física:** Delimita superfícies transitáveis e barreiras sólidas.
 3. **Grafo de Navegação:** Fornece os nós e pesos de arestas para a Inteligência Artificial.
 
@@ -130,7 +126,7 @@ $$\text{Inferior Direito: } (\lfloor (x + W - \epsilon) / S \rfloor, \lfloor (y 
 
 Onde $S = 40$ (tamanho do tile) e $\epsilon = 0.01$ (margem infinitesimal que impede falso bloqueio de borda).
 
-> **Desacoplamento de Eixos:** O teste de colisão é executado separadamente para os eixos $Y$ e $X$, mantendo a validação AABB consistente com o movimento cardinal do guerreiro.
+> **Desacoplamento de Eixos:** O teste de colisão é executado separadamente para o eixo $Y$ e para o eixo $X$. Esse desacoplamento permite que o personagem "escorregue" suavemente pelas paredes ao se mover diagonalmente em cantos, eliminando travamentos bruscos.
 
 ---
 
@@ -178,17 +174,16 @@ flowchart TD
 
 ## 👾 Sistema Multi-Agentes e Arquétipos Autônomos
 
-O sistema implementa **quatro perseguidores com velocidades e aparências distintas**:
+Em vez de agentes com comportamento idêntico variando apenas vida ou dano, o sistema implementa **três arquétipos com fisiologias e percepções algorítmicas distintas**:
 
 ```mermaid
 classDiagram
     direction LR
     class EnemyArchetype {
         <<enumeration>>
-        WOLF
-        ZOMBIE
-        SORCERER
-        DRAGON
+        DEMON
+        BAT
+        GHOST
         +modifyTerrainCost(Tile tile) int
         +calculateSpeedFactor(Tile tile) double
     }
@@ -209,10 +204,9 @@ classDiagram
 
 | Arquétipo | Papel e Percepção | Velocidade Base | Modificador Biológico no $A^*$ | Comportamento Reativo |
 | :--- | :--- | :---: | :--- | :--- |
-| **Lobo** *(Predador Ágil)* | Terrestre e rápido, segue a rota A* até o guerreiro. | $165\text{ px/s}$ | Considera o custo integral do terreno. | Perseguição rápida com replanejamento frequente. |
-| **Zumbi** *(Perseguidor Lento)* | Terrestre, lento e persistente. | $65\text{ px/s}$ | Considera o custo integral do terreno. | Mantém a perseguição contínua. |
-| **Feiticeiro** *(Perseguidor Tático)* | Terrestre, velocidade moderada. | $100\text{ px/s}$ | Considera o custo integral do terreno. | Aproxima-se e tenta manter distância quando está perto. |
-| **Dragão** *(Predador Voador)* | Voador, com asas animadas. | $120\text{ px/s}$ | Custo uniforme 1 para pisos caminháveis. | Ignora penalidades de velocidade do terreno; continua respeitando paredes, água e demais tiles intransponíveis. |
+| **Demônio** *(Bruiser)* | Terrestre pesado; audição apurada e visão frontal. | $95\text{ px/s}$ | Pondera custo integral do terreno ($1.0\times$). Evita lamaçal e piche quando há rotas alternativas. | Entra em **FÚRIA MELEE** (+30% de velocidade: $123.5\text{ px/s}$) quando a distância euclidiana ao jogador é $< 160\text{ px}$. |
+| **Morcego** *(Predador Alado)* | Aéreo ágil; percepção por eco-caçada (ondas sonoras). | $135\text{ px/s}$ | Resistência alada: atenua o custo de terrenos acidentados pela metade: $C_{efetivo} = \max(1, \lfloor (C+1)/2 \rfloor)$. | Cadência ultrarrápida de recálculo no $A^*$ ($0.28\text{s}$), interceptando curvas de forma dinâmica. |
+| **Espírito** *(Espectro)* | Espectral incorpóreo; visão radial 360 graus. | $105\text{ px/s}$ | **Imunidade etérea total:** Qualquer terreno transitável tem custo $1.0$ e velocidade nominal $1.0\times$. | Levitação constante sem produzir ruído e sem sofrer atolamento em poças ou rios. |
 
 ---
 
@@ -232,7 +226,7 @@ $$\text{Velocidade Efetiva} = \text{Velocidade Base} \times \mu_{terreno}$$
 | **Muralhas / Água / Abismo** | `WALL` / `WATER` / `ABYSS` | $\infty$ | $0.00\times$ (Bloqueado) | Barreira sólida intransponível (`walkable = false`). |
 
 ### Modelagem Física Inercial no Gelo
-Ao caminhar sobre o `ICE`, o guerreiro deixa de ter aceleração instantânea e passa a obedecer a equações de **conservação de momento e decaimento inercial**:
+Ao caminhar sobre o `ICE`, o Paladino deixa de ter aceleração instantânea e passa a obedecer a equações de **conservação de momento e decaimento inercial**:
 
 $$\mathbf{v}_{t + \Delta t} = (\mathbf{v}_t + \mathbf{a}_{input} \cdot \Delta t) \cdot \mu_{atrito}^{\Delta t \cdot 60}$$
 
@@ -250,9 +244,9 @@ O mundo físico contém mecanismos autônomos que alteram a conectividade do gra
 ```mermaid
 stateDiagram-v2
     [*] --> Fechado
-    Fechado --> Abrindo : Temporizador expira ou Tecla [E]
+    Fechado --> Abrindo : Temporizador expira ou Tecla [ESPAÇO]
     Abrindo --> Aberto : Transição gráfica atinge 1.0
-    Aberto --> Fechando : Temporizador expira ou Tecla [E]
+    Aberto --> Fechando : Temporizador expira ou Tecla [ESPAÇO]
     Fechando --> Fechado : Transição gráfica atinge 0.0
 
     state Aberto {
@@ -298,7 +292,7 @@ Para viabilizar a auditoria científica do funcionamento dos algoritmos em tempo
 
 ```
 ┌────────────────────────────────────────────────────────┐
-│ [Lobo] PERSEGUINDO                                    │
+│ [Demônio] PERSEGUINDO (FÚRIA MELEE)                   │
 │ A* Lat: 0.35 ms | Nós Explorados: 42 | Passos: 7      │
 │ Score Rota F: 21 (Custo Real G: 11 + Heurística H: 10)│
 │ Vel: 85 px/s | Terreno: Lamaçal Denso (Custo: 2)      │
@@ -306,10 +300,10 @@ Para viabilizar a auditoria científica do funcionamento dos algoritmos em tempo
 ```
 
 ### Variáveis Monitoradas:
-1. **Estado Comportamental:** Registra o comportamento atual do perseguidor (`PERSEGUINDO`, `AVANÇO CONSTANTE`, `APROXIMANDO-SE` ou `VOANDO`).
+1. **Estado Comportamental:** Registra o modo deliberativo do agente (`PERSEGUINDO`, `FÚRIA MELEE`, `ECO-CAÇADA`, `FLUTUANDO`).
 2. **Latência de Busca ($A^* \text{ Lat}$):** Tempo gasto pela CPU na execução do método `findPath()`, mensurado em microssegundos com `System.nanoTime()` e formatado em milissegundos ($ms$).
 3. **Volume de Nós Explorados:** Total de células abertas e fechadas na fila de prioridade, mensurando o custo algorítmico da exploração espacial.
-4. **Decomposição do Custo:** Revela numericamente o valor de $F(n)$, a porção acumulada $G(n)$ de esforço de terreno e a distância heurística restante $H(n)$ até o guerreiro.
+4. **Decomposição do Custo:** Revela numericamente o valor de $F(n)$, a porção acumulada $G(n)$ de esforço de terreno e a distância heurística restante $H(n)$ até o Paladino.
 5. **Passos Restantes:** Contagem decrescente dos waypoints pendentes da trajetória.
 6. **Mecânica Motora:** Velocidade real calculada confrontada com a velocidade inata do personagem e o status de atrito (`NORMAL`, `LENTIDÃO -50%`, `ATOLADO -75%`, `DESLIZANDO +35%`).
 
@@ -319,10 +313,16 @@ Para viabilizar a auditoria científica do funcionamento dos algoritmos em tempo
 
 ### Tabela de Comandos
 
+Use **↑/↓** e **Enter** para navegar pelo menu inicial e pelas configurações. Durante a jornada, **Esc** (padrão) abre a pausa; nela é possível continuar, iniciar um novo jogo, ajustar controles ou voltar ao menu. Os atalhos de teclado podem ser remapeados em **Configurações**.
+
 | Tecla | Ação | Descrição Técnica |
 | :---: | :--- | :--- |
-| **`W`, `A`, `S`, `D`** ou **Setas** | Movimentação | Move o guerreiro em uma direção cardinal por vez, com checagem de colisão AABB desacoplada. |
-| **`E`** ou **`ESPAÇO`** | Acionamento Mecânico | Inverte o estado de abertura/fechamento do obstáculo dinâmico a até 100 px. |
+| **`W`, `A`, `S`, `D`** ou **Setas** | Movimentação | Aplica vetor de deslocamento com checagem de colisão AABB desacoplada. |
+| **`ESPAÇO`** (padrão) | Acionamento Mecânico | Inverte o estado de abertura/fechamento do obstáculo dinâmico a até 100 px. |
+| **Botão esquerdo do mouse** | Golpe corpo a corpo | Ataca em curto alcance na direção (cima, baixo, esquerda ou direita) em que o cursor está em relação ao Paladino. Cada acerto em um inimigo gera **+20 de Fé na Luz** (errar não gera). |
+| **`Q`** (padrão) | Magia de Cura | Custa **50 de Fé** e restaura 30 de vida. Não gasta Fé se a vida já está cheia. |
+| **`E`** (padrão) | Raio de Luz | Custa **20 de Fé**; dispara um projétil de longo alcance na direção do cursor. |
+| *(passivo)* | Dano de contato | Encostar em qualquer inimigo tira **20 de vida** (1 s de imunidade após cada dano). Ao zerar a vida, o Paladino desperta no início do bioma com vida cheia e Fé zerada. |
 | **`H`** | Alternar HUD de Telemetria | Alterna ciclicamente entre os modos **Completo** (4 linhas de métricas), **Compacto** e **Oculto**. |
 | **`T`** | Teletransporte Imediato | Transita ciclicamente entre os 3 biomas do jogo para testes de rotas. |
 | **`F12`** | Captura de Tela | Exporta instantaneamente um frame rasterizado em PNG de alta definição para `docs/screenshots/`. |
@@ -566,7 +566,7 @@ location / {
 Ao acessar `https://fadetoblack.seudominio.com` no seu navegador:
 - A página se conecta instantaneamente ao servidor via WebSocket;
 - O jogo ajusta a resolução do canvas automaticamente ao tamanho da janela do navegador;
-- Os comandos de teclado (`WASD`, `E`, `H`, `T`) respondem com baixa latência em 60 FPS direto na aba da web!
+- Os comandos de teclado (`WASD`, `Q`, `E`, `H`, `T` e mouse) respondem com baixa latência em 60 FPS direto na aba da web!
 
 ---
 
@@ -614,4 +614,4 @@ Escolha de acordo com a forma como você gerencia suas variáveis de ambiente:
 
 ---
 
-*Sentinela Medieval — Engenharia de Software, Algoritmos Heurísticos e Simulação Física 2D.*
+*Project Fade to Black — Engenharia de Software, Algoritmos Heurísticos e Simulação Física 2D.*
