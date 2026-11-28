@@ -3,6 +3,7 @@ package cloud.plataformatech.fadetoblack.world;
 import cloud.plataformatech.fadetoblack.entity.Direction;
 import cloud.plataformatech.fadetoblack.entity.Enemy;
 import cloud.plataformatech.fadetoblack.entity.EnemyArchetype;
+import cloud.plataformatech.fadetoblack.entity.Fireball;
 import cloud.plataformatech.fadetoblack.entity.Player;
 import cloud.plataformatech.fadetoblack.entity.Projectile;
 import cloud.plataformatech.fadetoblack.input.InputManager;
@@ -31,6 +32,8 @@ public class GameWorld {
 
     // Raios de Luz em voo
     private final List<Projectile> projectiles = new ArrayList<>();
+    // Bolas de Fogo lançadas pelos Demônios
+    private final List<Fireball> fireballs = new ArrayList<>();
 
     // Travas edge-trigger: uma ação por pressionamento de ESPAÇO (portões), Q (cura) e E (Raio de Luz)
     private boolean spaceKeyWasPressed = false;
@@ -65,7 +68,7 @@ public class GameWorld {
                 enemies.add(new Enemy(EnemyArchetype.DEMON, 17 * TileMap.TILE_SIZE, 12 * TileMap.TILE_SIZE, tileMap));
                 // Morcego no quadrante superior direito (sobrevoa região nordeste com piche)
                 enemies.add(new Enemy(EnemyArchetype.BAT, 16 * TileMap.TILE_SIZE, 2 * TileMap.TILE_SIZE, tileMap));
-                // Espírito no corredor inferior esquerdo (atravessa piche sem penalidade)
+                // Espírito no corredor inferior esquerdo (voa em linha reta atravessando paredes)
                 enemies.add(new Enemy(EnemyArchetype.GHOST, 2 * TileMap.TILE_SIZE, 12 * TileMap.TILE_SIZE, tileMap));
             }
             case FOREST -> {
@@ -73,7 +76,7 @@ public class GameWorld {
                 enemies.add(new Enemy(EnemyArchetype.DEMON, 16 * TileMap.TILE_SIZE, 12 * TileMap.TILE_SIZE, tileMap));
                 // Morcego sobrevoando a clareira norte
                 enemies.add(new Enemy(EnemyArchetype.BAT, 17 * TileMap.TILE_SIZE, 2 * TileMap.TILE_SIZE, tileMap));
-                // Espírito espreitando próximo à margem central para cruzar a ponte mais próxima
+                // Espírito espreitando próximo à margem central (cruza o rio e as paredes em linha reta)
                 enemies.add(new Enemy(EnemyArchetype.GHOST, 12 * TileMap.TILE_SIZE, 8 * TileMap.TILE_SIZE, tileMap));
             }
             case SNOW -> {
@@ -81,7 +84,7 @@ public class GameWorld {
                 enemies.add(new Enemy(EnemyArchetype.DEMON, 16 * TileMap.TILE_SIZE, 11 * TileMap.TILE_SIZE, tileMap));
                 // Morcego no topo nevado (mitiga parcialmente a neve profunda)
                 enemies.add(new Enemy(EnemyArchetype.BAT, 15 * TileMap.TILE_SIZE, 2 * TileMap.TILE_SIZE, tileMap));
-                // Espírito próximo ao setor sul com neve densa, imune ao atolamento
+                // Espírito próximo ao setor sul com neve densa (imune ao atolamento e às paredes)
                 enemies.add(new Enemy(EnemyArchetype.GHOST, 8 * TileMap.TILE_SIZE, 12 * TileMap.TILE_SIZE, tileMap));
             }
         }
@@ -99,6 +102,7 @@ public class GameWorld {
     public void changeMap(MapType newMap, int targetCol, int targetRow) {
         tileMap.loadMap(newMap);
         projectiles.clear();
+        fireballs.clear();
         player.setPosition(targetCol * TileMap.TILE_SIZE, targetRow * TileMap.TILE_SIZE);
         // Evita disparo em cascata caso o ponto de chegada fique próximo a outro portal
         player.triggerPortalCooldown();
@@ -152,8 +156,28 @@ public class GameWorld {
             enemy.update(deltaTime, player.getX(), player.getY());
         }
 
+        // 5b. Bolas de Fogo: recolhe as recém-conjuradas e avança todas (podem ferir o Paladino)
+        updateFireballs(deltaTime);
+
         // 6. Contato com inimigos causa dano ao Paladino; se a vida zerar, ele desperta no início do bioma
         resolveEnemyContact();
+    }
+
+    /**
+     * Recolhe as Bolas de Fogo criadas pelos Demônios neste quadro e simula as que já estão em voo.
+     * Acertar o Paladino aplica {@link Fireball#DAMAGE} (respeitando a imunidade pós-dano).
+     */
+    private void updateFireballs(double deltaTime) {
+        for (Enemy enemy : enemies) {
+            Fireball shot = enemy.pollFireball();
+            if (shot != null) {
+                fireballs.add(shot);
+            }
+        }
+        for (Fireball fireball : fireballs) {
+            fireball.update(deltaTime, tileMap, player);
+        }
+        fireballs.removeIf(f -> !f.isAlive());
     }
 
     /**
@@ -253,6 +277,15 @@ public class GameWorld {
                 player.getCenterX() + aim.getDx() * 18.0,
                 player.getCenterY() + aim.getDy() * 18.0,
                 aim));
+    }
+
+    /**
+     * Retorna as Bolas de Fogo inimigas em voo.
+     *
+     * @return Lista dos projéteis inimigos ativos.
+     */
+    public List<Fireball> getFireballs() {
+        return fireballs;
     }
 
     /**

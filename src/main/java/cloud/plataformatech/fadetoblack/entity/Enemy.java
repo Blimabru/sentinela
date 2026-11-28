@@ -52,6 +52,37 @@ public class Enemy {
     private static final double HIT_FLASH_TIME = 0.12;
     private double hitFlashTimer = 0.0;
 
+    // --- Habilidades por arquétipo (valores de equilíbrio centralizados para fácil ajuste) ---
+    /** Morcego: distância (px) a partir da qual ele dá o bote rasante. */
+    public static final double BAT_LUNGE_RANGE = 120.0;
+    /** Morcego: duração do bote, em segundos. */
+    public static final double BAT_LUNGE_TIME = 0.40;
+    /** Morcego: intervalo mínimo entre botes, em segundos. */
+    public static final double BAT_LUNGE_COOLDOWN = 2.2;
+    /** Morcego: multiplicador de velocidade durante o bote. */
+    public static final double BAT_LUNGE_SPEED_FACTOR = 1.5;
+    /** Demônio: alcance mínimo para conjurar (mais perto que isso ele parte para o corpo a corpo). */
+    public static final double FIREBALL_MIN_RANGE = 90.0;
+    /** Demônio: alcance máximo para conjurar. */
+    public static final double FIREBALL_MAX_RANGE = 340.0;
+    /** Demônio: intervalo mínimo entre Bolas de Fogo, em segundos. */
+    public static final double FIREBALL_COOLDOWN = 2.8;
+    /** Demônio: tempo parado "carregando" a bola antes de lançá-la (dá tempo de reagir), em segundos. */
+    public static final double FIREBALL_CAST_TIME = 0.55;
+
+    // Direção cardeal para a qual o sprite está virado (4 lados) e animação de caminhada
+    private Direction facing = Direction.DOWN;
+    private double walkTimer = 0.0;
+    private boolean moving = false;
+
+    // Estado das habilidades especiais
+    private double lungeTimer = 0.0;
+    private double lungeCooldown = 0.0;
+    private double castTimer = 0.0;
+    private double fireballCooldown = 1.0;
+    private boolean phasing = false;
+    private Fireball pendingFireball = null;
+
     /**
      * Construtor retrocompatível que cria um agente padrão do arquétipo {@link EnemyArchetype#DEMON}.
      *
@@ -101,6 +132,7 @@ public class Enemy {
         animationTimer += deltaTime * 5.0;
         hitFlashTimer = Math.max(0.0, hitFlashTimer - deltaTime);
         pathCalculationTimer += deltaTime;
+        moving = false;
 
         // Amostra o tile exatamente sob o centro geométrico da hitbox do agente
         int currentTileCol = (int) ((this.x + width / 2.0) / TileMap.TILE_SIZE);
@@ -118,6 +150,21 @@ public class Enemy {
         double distToPlayer = Math.hypot((targetX - this.x), (targetY - this.y));
 
         if (archetype == EnemyArchetype.DEMON) {
+            fireballCooldown = Math.max(0.0, fireballCooldown - deltaTime);
+
+            // Conjurando: o Demônio para, vira para o Paladino e, ao fim do tempo, lança a Bola de Fogo
+            if (castTimer > 0.0) {
+                castTimer -= deltaTime;
+                this.aiState = "CONJURANDO FOGO";
+                this.currentSpeed = 0.0;
+                this.facing = Direction.fromVector(targetX - this.x, targetY - this.y);
+                if (castTimer <= 0.0) {
+                    castTimer = 0.0;
+                    launchFireball(targetX, targetY);
+                }
+                return;
+            }
+
             // Máquina de estados tática do Demônio: ao entrar em alcance de emboscada (< 160 px),
             // ativa estado de Fúria Melee com bônus de +30% sobre a velocidade nominal
             if (distToPlayer < 160.0) {
@@ -126,14 +173,40 @@ public class Enemy {
             } else {
                 this.aiState = "PERSEGUINDO";
             }
+
+            // Ataque à distância: precisa de cooldown pronto, alcance válido e linha de visão livre de paredes
+            if (fireballCooldown <= 0.0
+                    && distToPlayer >= FIREBALL_MIN_RANGE && distToPlayer <= FIREBALL_MAX_RANGE
+                    && hasLineOfSight(targetX, targetY)) {
+                castTimer = FIREBALL_CAST_TIME;
+                fireballCooldown = FIREBALL_COOLDOWN;
+            }
         } else if (archetype == EnemyArchetype.BAT) {
-            this.aiState = "ECO-CAÇADA";
-        } else if (archetype == EnemyArchetype.GHOST) {
-            this.aiState = "FLUTUANDO";
+            lungeCooldown = Math.max(0.0, lungeCooldown - deltaTime);
+            if (lungeTimer > 0.0) {
+                // Bote rasante: rajada de velocidade em cima do Paladino
+                lungeTimer -= deltaTime;
+                effectiveBaseSpeed *= BAT_LUNGE_SPEED_FACTOR;
+                this.aiState = "BOTE RASANTE";
+            } else {
+                this.aiState = "ECO-CAÇADA";
+                if (distToPlayer < BAT_LUNGE_RANGE && lungeCooldown <= 0.0) {
+                    lungeTimer = BAT_LUNGE_TIME;
+                    lungeCooldown = BAT_LUNGE_COOLDOWN;
+                }
+            }
         }
 
         // Velocidade linear resultante combinando estado tático e penalidade do terreno
         this.currentSpeed = effectiveBaseSpeed * terrainSpeedFactor;
+
+        // Espírito: não usa A*. Flutua em linha reta até o Paladino, atravessando paredes, portões e pontes
+        if (archetype.canPhaseThroughWalls()) {
+            this.phasing = !currentTile.isWalkable();
+            this.aiState = phasing ? "ATRAVESSANDO PAREDE" : "FLUTUANDO";
+            floatTowards(deltaTime, targetX, targetY);
+            return;
+        }
 
         // Replanejamento reativo + periódico: força recálculo imediato caso um obstáculo bloqueie os
         // próximos nós antes mesmo de expirar o intervalo periódico do arquétipo
@@ -148,6 +221,78 @@ public class Enemy {
     }
 
     /**
+     * Voo direto do Espírito: avança em linha reta rumo ao alvo ignorando completamente o mapa
+     * (só é mantido dentro da área de jogo).
+     */
+    private void floatTowards(double deltaTime, double targetX, double targetY) {
+        double dx = targetX - this.x;
+        double dy = targetY - this.y;
+        double distance = Math.hypot(dx, dy);
+        if (distance <= 2.0) {
+            return;
+        }
+        double step = Math.min(currentSpeed * deltaTime, distance);
+        this.x += (dx / distance) * step;
+        this.y += (dy / distance) * step;
+
+        double maxX = tileMap.getCols() * TileMap.TILE_SIZE - width;
+        double maxY = tileMap.getRows() * TileMap.TILE_SIZE - height;
+        this.x = Math.max(0.0, Math.min(maxX, this.x));
+        this.y = Math.max(0.0, Math.min(maxY, this.y));
+
+        this.facing = Direction.fromVector(dx, dy);
+        this.moving = true;
+        this.walkTimer += deltaTime * currentSpeed * 0.045;
+    }
+
+    /**
+     * Cria a Bola de Fogo mirada no centro do Paladino no instante do disparo. O {@code GameWorld}
+     * recolhe o projétil com {@link #pollFireball()}.
+     */
+    private void launchFireball(double targetX, double targetY) {
+        double originX = this.x + width / 2.0;
+        double originY = this.y + height / 2.0;
+        double dirX = (targetX + width / 2.0) - originX;
+        double dirY = (targetY + height / 2.0) - originY;
+        double len = Math.max(1e-6, Math.hypot(dirX, dirY));
+        // Nasce um pouco à frente do corpo do Demônio, na direção do tiro
+        pendingFireball = new Fireball(originX + dirX / len * 18.0, originY + dirY / len * 18.0, dirX, dirY);
+    }
+
+    /**
+     * Linha de visão: amostra o segmento centro-do-Demônio -> centro-do-alvo a cada 8 px e falha se
+     * alguma célula for intransponível (parede, portão ou ponte fechados).
+     */
+    private boolean hasLineOfSight(double targetX, double targetY) {
+        double ox = this.x + width / 2.0;
+        double oy = this.y + height / 2.0;
+        double tx = targetX + width / 2.0;
+        double ty = targetY + height / 2.0;
+        double dist = Math.hypot(tx - ox, ty - oy);
+        int steps = (int) Math.ceil(dist / 8.0);
+        for (int i = 1; i < steps; i++) {
+            double t = (double) i / steps;
+            int col = (int) Math.floor((ox + (tx - ox) * t) / TileMap.TILE_SIZE);
+            int row = (int) Math.floor((oy + (ty - oy) * t) / TileMap.TILE_SIZE);
+            if (!tileMap.getTile(col, row).isWalkable()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Entrega (uma única vez) a Bola de Fogo recém-conjurada, se houver.
+     *
+     * @return O projétil criado neste quadro ou {@code null}.
+     */
+    public Fireball pollFireball() {
+        Fireball shot = pendingFireball;
+        pendingFireball = null;
+        return shot;
+    }
+
+    /**
      * Invoca diretamente o algoritmo A* e atualiza as métricas de desempenho armazenadas nesta entidade.
      * Chamado periodicamente em {@link #update} ou imediatamente pelo {@code GameWorld} quando
      * um portão/ponte altera a topologia do mapa.
@@ -157,6 +302,10 @@ public class Enemy {
      */
     public void recalculatePath(double targetX, double targetY) {
         pathCalculationTimer = 0.0;
+        // O Espírito atravessa paredes em linha reta: não há rota de grafo para calcular
+        if (archetype.canPhaseThroughWalls()) {
+            return;
+        }
 
         // Converte os centros geométricos de origem e alvo do espaço contínuo (px) para índices da grade
         int startCol = (int) ((this.x + width / 2.0) / TileMap.TILE_SIZE);
@@ -217,9 +366,14 @@ public class Enemy {
         double distance = Math.hypot(dx, dy);
 
         if (distance > 3.0) {
-            // Vetor unitário (dx/distance, dy/distance) garante velocidade exatamente igual a currentSpeed
-            this.x += (dx / distance) * currentSpeed * deltaTime;
-            this.y += (dy / distance) * currentSpeed * deltaTime;
+            // Vetor unitário (dx/distance, dy/distance) garante velocidade exatamente igual a currentSpeed;
+            // o passo é limitado à distância restante para que o Morcego (rápido) não ultrapasse o waypoint
+            double step = Math.min(currentSpeed * deltaTime, distance);
+            this.x += (dx / distance) * step;
+            this.y += (dy / distance) * step;
+            this.facing = Direction.fromVector(dx, dy);
+            this.moving = true;
+            this.walkTimer += deltaTime * currentSpeed * 0.045;
         } else {
             // Waypoint alcançado: consome a cabeça da fila para avançar imediatamente ao próximo passo
             currentPath.remove(0);
@@ -237,6 +391,9 @@ public class Enemy {
         this.y = newY;
         this.currentPath = null;
         this.pathCalculationTimer = archetype.getRecalculationDelay();
+        this.castTimer = 0.0;
+        this.lungeTimer = 0.0;
+        this.pendingFireball = null;
     }
 
     // --- Getters de Renderização e Métricas ---
@@ -392,6 +549,36 @@ public class Enemy {
      */
     public double getAnimationTimer() {
         return animationTimer;
+    }
+
+    /** @return Direção cardeal para a qual o sprite está virado (4 lados). */
+    public Direction getFacing() {
+        return facing;
+    }
+
+    /** @return Acumulador de passos: a parte inteira indica o passo atual do ciclo de caminhada. */
+    public double getWalkTimer() {
+        return walkTimer;
+    }
+
+    /** @return {@code true} se o agente se moveu neste quadro. */
+    public boolean isMoving() {
+        return moving;
+    }
+
+    /** @return {@code true} se o Espírito está com o centro dentro de uma parede/obstáculo (atravessando). */
+    public boolean isPhasing() {
+        return phasing;
+    }
+
+    /** @return Progresso da conjuração do Demônio de 0 a 1, ou -1 se ele não está conjurando. */
+    public double getCastProgress() {
+        return castTimer > 0.0 ? 1.0 - castTimer / FIREBALL_CAST_TIME : -1.0;
+    }
+
+    /** @return {@code true} enquanto o Morcego está no bote rasante. */
+    public boolean isLunging() {
+        return lungeTimer > 0.0;
     }
 
     // ==========================================================================
