@@ -2,6 +2,7 @@ package cloud.plataformatech.fadetoblack.rendering;
 
 import cloud.plataformatech.fadetoblack.ai.Node;
 import cloud.plataformatech.fadetoblack.app.GameApplication;
+import cloud.plataformatech.fadetoblack.entity.Direction;
 import cloud.plataformatech.fadetoblack.entity.Enemy;
 import cloud.plataformatech.fadetoblack.entity.Player;
 import cloud.plataformatech.fadetoblack.world.DynamicObstacle;
@@ -20,7 +21,7 @@ import javafx.scene.text.TextAlignment;
 import java.util.List;
 
 /**
- * Motor gráfico e camada de apresentação visual do {@code Project Fade to Black}.
+ * Motor gráfico vetorial e camada de apresentação da aventura medieval.
  *
  * <p>Implementa um pipeline de desenho baseado no <b>Algoritmo do Pintor (Z-Order em 7 camadas)</b>
  * sobre {@link GraphicsContext} vetorial do JavaFX:
@@ -29,7 +30,7 @@ import java.util.List;
  *   <li>Portais interdimensionais com vórtices pulsantes;</li>
  *   <li>Obstáculos mecânicos dinâmicos (portões, portas deslizantes e pontes levadiças);</li>
  *   <li>Trajetórias e waypoints numerados calculados pelo algoritmo A*;</li>
- *   <li>Sprites vetoriais estilizados do protagonista e dos três arquétipos de inimigos;</li>
+ *   <li>Personagens vetoriais orientados: guerreiro medieval e quatro perseguidores;</li>
  *   <li>Painéis flutuantes (HUDs overhead) com restrição espacial anti-sobreposição;</li>
  *   <li>Barra superior fixa de telemetria global e notificações temporárias.</li>
  * </ol>
@@ -45,11 +46,6 @@ public class Renderer {
     // 1 = Compacto (apenas nome e latência A* em ms)
     // 2 = Oculto (desativa HUDs individuais para visualização limpa do cenário)
     private int hudDetailLevel = 0;
-
-    // HUD temática de jogador (orbes de Vida/Fé, bioma, ameaças, avisos)
-    private final GameHud gameHud = new GameHud();
-    // Efeitos de combate: golpe, Raio de Luz, cura e barras de vida dos inimigos
-    private final CombatEffects combatEffects = new CombatEffects();
 
     /**
      * Vincula o renderizador ao contexto gráfico do Canvas principal da cena.
@@ -107,14 +103,11 @@ public class Renderer {
         // 4. Camada analítica de IA: caminhos A* desenhados abaixo das entidades para não ocultar sprites
         drawAStarPaths(world.getEnemies());
 
-        // 5. Camada de agentes físicos: protagonista seguido pelos três arquétipos inimigos
+        // 5. Camada de agentes físicos: guerreiro seguido pelos quatro perseguidores
         drawPlayer(world.getPlayer());
         for (Enemy enemy : world.getEnemies()) {
             drawEnemy(enemy);
         }
-
-        // 5b. Efeitos de combate acima dos sprites e abaixo dos painéis de telemetria
-        combatEffects.render(gc, world, deltaTime);
 
         // 6. Camada diagnóstica local: painéis overhead desenhados acima dos personagens para leitura legível
         drawPlayerOverheadHUD(world.getPlayer());
@@ -122,8 +115,8 @@ public class Renderer {
             drawEnemyOverheadHUD(enemy);
         }
 
-        // 7. Camada de interface global (primeiro plano absoluto): HUD gótica do jogador e avisos
-        gameHud.render(gc, world, deltaTime, hudDetailLevel == 0);
+        // 7. Camada de interface global (primeiro plano absoluto): cabeçalho de sistema e notificações
+        drawGlobalTelemetryHeader(world, deltaTime);
     }
 
     // ==========================================================================
@@ -401,130 +394,412 @@ public class Renderer {
     // 5. RENDERIZAÇÃO VETORIAL DOS PERSONAGENS (PROTAGONISTA E ARQUÉTIPOS)
     // ==========================================================================
     /**
-     * Desenha o sprite estilizado do protagonista (Paladino) com aura dourada e emblema templário.
-     *
-     * @param player Entidade controlada pelo jogador.
+     * Desenha a vista frontal, traseira ou lateral do guerreiro sem alterar sua hitbox.
      */
     private void drawPlayer(Player player) {
-        double px = player.getX();
-        double py = player.getY();
+        double x = player.getX();
+        double y = player.getY();
         double w = player.getWidth();
         double h = player.getHeight();
 
-        // Aura circular translúcida facilitando localização instantânea durante perseguições intensas
-        gc.setFill(Color.web("#ffd166", 0.25));
-        gc.fillOval(px - 4, py - 4, w + 8, h + 8);
-
-        // Corpo base azul-marinho com cantos arredondados
-        gc.setFill(Color.web("#1d3557"));
-        gc.fillRoundRect(px, py, w, h, 6, 6);
-
-        // Ombreiras prateadas e destaque de armadura frontal
-        gc.setFill(Color.web("#f1faee"));
-        gc.fillRect(px + 4, py + 4, w - 8, 8);
-
-        // Emblema cruciforme dourado sobre o peitoral
-        gc.setFill(Color.web("#ffd166"));
-        gc.fillRect(px + w / 2.0 - 2, py + 6, 4, 16);
-        gc.fillRect(px + 6, py + 10, w - 12, 4);
-
-        // Borda nítida delimitando a silhueta da hitbox física 32x32
-        gc.setStroke(Color.web("#457b9d"));
-        gc.setLineWidth(1.5);
-        gc.strokeRoundRect(px, py, w, h, 6, 6);
-    }
-
-    /**
-     * Desenha o sprite vetorial específico para cada arquétipo de inimigo, utilizando
-     * {@link Enemy#getAnimationTimer()} para animações contínuas de batimento de asas e levitação.
-     *
-     * @param enemy Agente autônomo a ser renderizado.
-     */
-    private void drawEnemy(Enemy enemy) {
-        double ex = enemy.getX();
-        double ey = enemy.getY();
-        double w = enemy.getWidth();
-        double h = enemy.getHeight();
-        Color pColor = enemy.getArchetype().getPrimaryColor();
-        Color aColor = enemy.getArchetype().getAccentColor();
-        double anim = enemy.getAnimationTimer();
-
-        switch (enemy.getArchetype()) {
-            case DEMON -> {
-                // Silhueta robusta vermelha com chifres triangulares e olhos âmbar
-                gc.setFill(pColor);
-                gc.fillRoundRect(ex, ey + 4, w, h - 4, 4, 4);
-
-                // Par de chifres poligonais projetados acima da hitbox superior
-                gc.setFill(Color.web("#141115"));
-                gc.fillPolygon(
-                        new double[]{ex + 2, ex + 8, ex + 4},
-                        new double[]{ey + 6, ey + 6, ey - 4},
-                        3
-                );
-                gc.fillPolygon(
-                        new double[]{ex + w - 2, ex + w - 8, ex + w - 4},
-                        new double[]{ey + 6, ey + 6, ey - 4},
-                        3
-                );
-
-                // Olhos incandescentes
-                gc.setFill(Color.web("#ffba08"));
-                gc.fillOval(ex + 8, ey + 10, 4, 4);
-                gc.fillOval(ex + w - 12, ey + 10, 4, 4);
-            }
-            case BAT -> {
-                // Oscilação senoidal aplicada às pontas das asas para simular voo constante
-                double wingFlap = Math.sin(anim) * 5.0;
-
-                // Asas triangulares simétricas
-                gc.setFill(pColor);
-                gc.fillPolygon(
-                        new double[]{ex - 6, ex + 6, ex + 6},
-                        new double[]{ey + 12 - wingFlap, ey + 6, ey + 22},
-                        3
-                );
-                gc.fillPolygon(
-                        new double[]{ex + w + 6, ex + w - 6, ex + w - 6},
-                        new double[]{ey + 12 - wingFlap, ey + 6, ey + 22},
-                        3
-                );
-
-                // Núcleo circular violeta e olhos rubros
-                gc.setFill(aColor);
-                gc.fillOval(ex + 4, ey + 4, w - 8, h - 8);
-
-                gc.setFill(Color.RED);
-                gc.fillOval(ex + 10, ey + 10, 3, 3);
-                gc.fillOval(ex + w - 13, ey + 10, 3, 3);
-            }
-            case GHOST -> {
-                // Deslocamento vertical senoidal simulando flutuação etérea sem contato com o solo
-                double hover = Math.sin(anim) * 3.0;
-
-                // Aura translúcida ciano
-                gc.setFill(Color.web("#90e0ef", 0.3));
-                gc.fillOval(ex - 4, ey - 4 + hover, w + 8, h + 8);
-
-                // Corpo semitransparente e cauda triangular espectral
-                gc.setFill(Color.web("#00b4d8", 0.85));
-                gc.fillOval(ex, ey + hover, w, h - 6);
-
-                gc.fillPolygon(
-                        new double[]{ex + 4, ex + w - 4, ex + w / 2.0},
-                        new double[]{ey + h - 8 + hover, ey + h - 8 + hover, ey + h + 6 + hover},
-                        3
-                );
-
-                // Olhos espectrais brancos
-                gc.setFill(Color.WHITE);
-                gc.fillOval(ex + 8, ey + 8 + hover, 4, 5);
-                gc.fillOval(ex + w - 12, ey + 8 + hover, 4, 5);
-            }
+        switch (player.getFacingDirection()) {
+            case DOWN -> drawWarriorFront(x, y, w, h);
+            case UP -> drawWarriorBack(x, y, w, h);
+            case LEFT -> drawWarriorSide(x, y, w, true);
+            case RIGHT -> drawWarriorSide(x, y, w, false);
         }
     }
 
-    // ==========================================================================
+    private void drawWarriorFront(double x, double y, double w, double h) {
+        gc.setFill(Color.web("#263238"));
+        gc.fillPolygon(new double[]{x + 4, x + w - 4, x + w - 2, x + w / 2, x + 2},
+                new double[]{y + 13, y + 13, y + h - 1, y + h - 4, y + h - 1}, 5);
+        gc.setFill(Color.web("#77828a"));
+        gc.fillRoundRect(x + 8, y + 11, w - 16, h - 12, 6, 6);
+        gc.setFill(Color.web("#b0bec5"));
+        gc.fillRoundRect(x + 10, y + 13, w - 20, 9, 4, 4);
+
+        gc.setFill(Color.web("#263238"));
+        gc.fillOval(x + 9, y + 2, w - 18, 15);
+        gc.setFill(Color.web("#cfd8dc"));
+        gc.fillOval(x + 11, y + 4, w - 22, 10);
+        gc.setFill(Color.web("#263238"));
+        gc.fillRect(x + 11, y + 10, w - 22, 3);
+        gc.setStroke(Color.web("#eceff1"));
+        gc.setLineWidth(1.0);
+        gc.strokeLine(x + 13, y + 11, x + w - 13, y + 11);
+
+        // Escudo e espada aparecem à frente do guerreiro nesta vista.
+        gc.setFill(Color.web("#8d6e63"));
+        gc.fillPolygon(new double[]{x + 2, x + 9, x + 8, x + 5.5},
+                new double[]{y + 15, y + 16, y + 26, y + 30}, 4);
+        drawSword(x + w - 6, y + 18, x + w - 6, y + 30);
+    }
+
+    private void drawWarriorBack(double x, double y, double w, double h) {
+        gc.setFill(Color.web("#263238"));
+        gc.fillPolygon(new double[]{x + 3, x + w - 3, x + w - 1, x + w / 2, x + 1},
+                new double[]{y + 11, y + 11, y + h - 1, y + h - 3, y + h - 1}, 5);
+        gc.setFill(Color.web("#5d2528"));
+        gc.fillPolygon(new double[]{x + 7, x + w - 7, x + w - 4, x + w / 2, x + 4},
+                new double[]{y + 14, y + 14, y + h - 3, y + h - 5, y + h - 3}, 5);
+        gc.setFill(Color.web("#77828a"));
+        gc.fillRoundRect(x + 9, y + 10, w - 18, h - 13, 5, 5);
+        gc.setFill(Color.web("#b0bec5"));
+        gc.fillOval(x + 10, y + 1, w - 20, 16);
+        gc.setFill(Color.web("#54636b"));
+        gc.fillRoundRect(x + 12, y + 4, w - 24, 9, 3, 3);
+        gc.setStroke(Color.web("#cfd8dc"));
+        gc.setLineWidth(1.0);
+        gc.strokeLine(x + 12, y + 8, x + w - 12, y + 8);
+
+        // Placa central e correias no dorso distinguem a vista traseira.
+        gc.setFill(Color.web("#37474f"));
+        gc.fillOval(x + w / 2 - 4, y + 16, 8, 8);
+        gc.setStroke(Color.web("#cfd8dc"));
+        gc.setLineWidth(1.2);
+        gc.strokeLine(x + 8, y + 16, x + w - 8, y + 26);
+        gc.strokeLine(x + w - 8, y + 16, x + 8, y + 26);
+        drawSword(x + w - 6, y + 13, x + w - 6, y + 26);
+    }
+
+    private void drawWarriorSide(double x, double y, double w, boolean facesLeft) {
+        gc.save();
+        gc.translate(facesLeft ? x + w : x, y);
+        if (facesLeft) {
+            gc.scale(-1, 1);
+        }
+
+        // O perfil-base aponta à direita; LEFT o espelha na borda da hitbox.
+        gc.setFill(Color.web("#263238"));
+        gc.fillPolygon(new double[]{3, 10, 17, 15, 11, 5},
+                new double[]{15, 11, 14, 23, 29, 26}, 6);
+        gc.setFill(Color.web("#8d6e63"));
+        gc.fillPolygon(new double[]{3, 11, 12, 9, 4},
+                new double[]{16, 16, 26, 30, 27}, 5);
+        gc.setStroke(Color.web("#cfd8dc"));
+        gc.setLineWidth(1.0);
+        gc.strokeLine(5, 18, 9, 18);
+
+        gc.setFill(Color.web("#263238"));
+        gc.fillRoundRect(10, 13, 16, 16, 5, 5);
+        gc.setFill(Color.web("#77828a"));
+        gc.fillRoundRect(12, 14, 12, 13, 4, 4);
+        gc.setFill(Color.web("#b0bec5"));
+        gc.fillRoundRect(16, 14, 9, 6, 3, 3);
+        gc.setFill(Color.web("#37474f"));
+        gc.fillRect(12, 23, 12, 3);
+        gc.setFill(Color.web("#eceff1"));
+        gc.fillOval(17, 15, 3, 3);
+
+        gc.setFill(Color.web("#263238"));
+        gc.fillOval(14, 3, 16, 16);
+        gc.setFill(Color.web("#cfd8dc"));
+        gc.fillOval(16, 5, 12, 12);
+        gc.setFill(Color.web("#37474f"));
+        gc.fillPolygon(new double[]{13, 21, 28, 29, 20, 15},
+                new double[]{8, 3, 5, 9, 11, 10}, 6);
+        gc.setFill(Color.web("#263238"));
+        gc.fillPolygon(new double[]{24, 31, 29, 24},
+                new double[]{9, 11, 14, 14}, 4);
+        gc.setFill(Color.web("#eceff1"));
+        gc.fillRect(25, 10, 5, 2);
+        gc.setFill(Color.web("#263238"));
+        gc.fillRect(27, 10, 2, 2);
+
+        gc.setFill(Color.web("#263238"));
+        gc.fillRoundRect(11, 26, 9, 5, 2, 2);
+        gc.fillRoundRect(19, 26, 8, 5, 2, 2);
+        gc.setFill(Color.web("#b0bec5"));
+        gc.fillRect(13, 26, 5, 2);
+        gc.fillRect(21, 26, 4, 2);
+
+        gc.setFill(Color.web("#8d6e63"));
+        gc.fillOval(22, 18, 5, 5);
+        gc.setStroke(Color.web("#5d4037"));
+        gc.setLineWidth(2.0);
+        gc.strokeLine(24, 20, 27, 23);
+        gc.setStroke(Color.web("#eceff1"));
+        gc.setLineWidth(2.4);
+        gc.strokeLine(27, 23, 30, 30);
+        gc.setStroke(Color.web("#8d6e63"));
+        gc.setLineWidth(1.8);
+        gc.strokeLine(25, 23, 29, 21);
+        gc.restore();
+    }
+
+    private void drawSword(double x1, double y1, double x2, double y2) {
+        gc.setStroke(Color.web("#8d6e63"));
+        gc.setLineWidth(2.2);
+        gc.strokeLine(x1, y1, x2, y2);
+        gc.setStroke(Color.web("#eceff1"));
+        gc.setLineWidth(1.2);
+        gc.strokeLine(x1, y1 - 4, x2, y2 - 4);
+    }
+
+    /**
+     * Seleciona uma vista frontal, traseira ou lateral desenhada especificamente para a direção atual.
+     */
+    private void drawEnemy(Enemy enemy) {
+        switch (enemy.getFacingDirection()) {
+            case DOWN -> drawEnemyFront(enemy);
+            case UP -> drawEnemyBack(enemy);
+            case LEFT -> drawEnemySide(enemy, true);
+            case RIGHT -> drawEnemySide(enemy, false);
+        }
+    }
+
+    private void drawEnemyFront(Enemy enemy) {
+        double x = enemy.getX();
+        double y = enemy.getY();
+        double w = enemy.getWidth();
+        double h = enemy.getHeight();
+        Color primary = enemy.getArchetype().getPrimaryColor();
+        Color accent = enemy.getArchetype().getAccentColor();
+
+        switch (enemy.getArchetype()) {
+            case WOLF -> {
+                gc.setFill(Color.web("#3f3028"));
+                gc.fillOval(x + 9, y + 11, 14, 17);
+                gc.fillOval(x + 10, y + 4, 12, 11);
+                gc.fillPolygon(new double[]{x + 10, x + 10, x + 14},
+                        new double[]{y + 8, y + 1, y + 6}, 3);
+                gc.fillPolygon(new double[]{x + 22, x + 22, x + 18},
+                        new double[]{y + 8, y + 1, y + 6}, 3);
+                gc.setFill(primary);
+                gc.fillOval(x + 12, y + 8, 8, 6);
+                gc.setFill(accent);
+                gc.fillOval(x + 12, y + 12, 3, 3);
+                gc.setFill(Color.web("#201a16"));
+                gc.fillOval(x + 12, y + 9, 2, 2);
+                gc.fillOval(x + 18, y + 9, 2, 2);
+            }
+            case ZOMBIE -> {
+                gc.setFill(Color.web("#514e38"));
+                gc.fillRoundRect(x + 7, y + 12, w - 14, 17, 4, 4);
+                gc.setFill(primary);
+                gc.fillOval(x + 10, y + 3, w - 20, 13);
+                gc.setFill(Color.web("#394833"));
+                gc.fillPolygon(new double[]{x + 8, x + 2, x + 5, x + 11},
+                        new double[]{y + 14, y + 21, y + 24, y + 19}, 4);
+                gc.fillPolygon(new double[]{x + w - 8, x + w - 2, x + w - 5, x + w - 11},
+                        new double[]{y + 14, y + 21, y + 24, y + 19}, 4);
+                gc.setFill(Color.web("#d7c9a8"));
+                gc.fillOval(x + 12, y + 8, 2.5, 2.5);
+                gc.fillOval(x + w - 14.5, y + 8, 2.5, 2.5);
+                gc.setStroke(Color.web("#302c24"));
+                gc.setLineWidth(1.0);
+                gc.strokeLine(x + 13, y + 13, x + w - 13, y + 13);
+            }
+            case SORCERER -> {
+                gc.setFill(primary);
+                gc.fillPolygon(new double[]{x + 7, x + w - 7, x + w - 2, x + w / 2, x + 2},
+                        new double[]{y + 13, y + 13, y + h - 1, y + h - 3, y + h - 1}, 5);
+                gc.setFill(Color.web("#e4c9a8"));
+                gc.fillOval(x + 11, y + 6, w - 22, 11);
+                gc.setFill(Color.web("#29223f"));
+                gc.fillPolygon(new double[]{x + 7, x + w - 7, x + w / 2, x + w / 2},
+                        new double[]{y + 7, y + 7, y + 1, y + 5}, 4);
+                gc.setStroke(Color.web("#8b6846"));
+                gc.setLineWidth(2.0);
+                gc.strokeLine(x + 5, y + 14, x + 5, y + 29);
+                gc.setFill(accent);
+                gc.fillOval(x + 3, y + 11, 4, 4);
+            }
+            case DRAGON -> drawDragonFront(x, y, w, h, primary, accent, enemy.getAnimationTimer());
+        }
+    }
+
+    private void drawEnemyBack(Enemy enemy) {
+        double x = enemy.getX();
+        double y = enemy.getY();
+        double w = enemy.getWidth();
+        double h = enemy.getHeight();
+        Color primary = enemy.getArchetype().getPrimaryColor();
+        Color accent = enemy.getArchetype().getAccentColor();
+
+        switch (enemy.getArchetype()) {
+            case WOLF -> {
+                gc.setFill(Color.web("#3f3028"));
+                gc.fillOval(x + 9, y + 11, 14, 18);
+                gc.fillOval(x + 10, y + 3, 12, 12);
+                gc.setFill(primary);
+                gc.fillOval(x + 11, y + 5, 10, 8);
+                gc.setStroke(accent);
+                gc.setLineWidth(1.2);
+                gc.strokeLine(x + 13, y + 7, x + 19, y + 7);
+                gc.strokeLine(x + 12, y + 11, x + 20, y + 11);
+                gc.setStroke(Color.web("#3f3028"));
+                gc.setLineWidth(2.5);
+                gc.strokeLine(x + 10, y + 16, x + 5, y + 12);
+            }
+            case ZOMBIE -> {
+                gc.setFill(Color.web("#394833"));
+                gc.fillRoundRect(x + 7, y + 12, w - 14, 17, 4, 4);
+                gc.setFill(primary);
+                gc.fillOval(x + 10, y + 3, w - 20, 13);
+                gc.setFill(Color.web("#26352c"));
+                gc.fillOval(x + 13, y + 6, 6, 7);
+                gc.setStroke(Color.web("#a3b18a"));
+                gc.setLineWidth(1.0);
+                gc.strokeLine(x + 10, y + 18, x + 14, y + 22);
+                gc.strokeLine(x + 21, y + 16, x + 18, y + 20);
+            }
+            case SORCERER -> {
+                gc.setFill(primary);
+                gc.fillPolygon(new double[]{x + 7, x + w - 7, x + w - 1, x + w / 2, x + 1},
+                        new double[]{y + 12, y + 12, y + h - 1, y + h - 2, y + h - 1}, 5);
+                gc.setFill(Color.web("#29223f"));
+                gc.fillOval(x + 8, y + 1, w - 16, 16);
+                gc.setFill(accent);
+                gc.fillOval(x + w / 2 - 3, y + 17, 6, 6);
+                gc.setStroke(Color.web("#d5c6e8"));
+                gc.setLineWidth(1.0);
+                gc.strokeLine(x + w / 2, y + 18, x + w / 2, y + 25);
+                gc.strokeLine(x + w / 2 - 3, y + 21, x + w / 2 + 3, y + 21);
+                gc.setStroke(Color.web("#8b6846"));
+                gc.setLineWidth(2.0);
+                gc.strokeLine(x + w - 5, y + 14, x + w - 5, y + 29);
+            }
+            case DRAGON -> drawDragonBack(x, y, w, h, primary, accent, enemy.getAnimationTimer());
+        }
+    }
+
+    private void drawEnemySide(Enemy enemy, boolean facesLeft) {
+        double w = enemy.getWidth();
+        double x = enemy.getX();
+        double y = enemy.getY();
+        Color primary = enemy.getArchetype().getPrimaryColor();
+        Color accent = enemy.getArchetype().getAccentColor();
+
+        gc.save();
+        gc.translate(facesLeft ? x + w : x, y);
+        if (facesLeft) {
+            gc.scale(-1, 1);
+        }
+        switch (enemy.getArchetype()) {
+            case WOLF -> {
+                gc.setFill(Color.web("#3f3028"));
+                gc.fillOval(5, 12, 18, 12);
+                gc.fillOval(17, 7, 12, 12);
+                gc.fillPolygon(new double[]{18, 20, 24}, new double[]{10, 2, 8}, 3);
+                gc.fillPolygon(new double[]{24, 27, 30}, new double[]{10, 4, 9}, 3);
+                gc.setFill(primary);
+                gc.fillPolygon(new double[]{22, 30, 32, 24}, new double[]{12, 12, 17, 19}, 4);
+                gc.setFill(accent);
+                gc.fillOval(25, 10, 2.5, 2.5);
+                gc.setFill(Color.web("#201a16"));
+                gc.fillOval(26, 10.5, 1.5, 1.5);
+                gc.setFill(Color.web("#3f3028"));
+                gc.fillPolygon(new double[]{27, 32, 29}, new double[]{16, 17, 19}, 3);
+                gc.setStroke(Color.web("#3f3028"));
+                gc.setLineWidth(2.0);
+                gc.strokeLine(7, 16, 1, 12);
+                gc.strokeLine(9, 22, 8, 28);
+                gc.strokeLine(20, 22, 22, 28);
+            }
+            case ZOMBIE -> {
+                gc.setFill(Color.web("#394833"));
+                gc.fillPolygon(new double[]{8, 22, 26, 25, 12, 5}, new double[]{13, 12, 20, 29, 30, 25}, 6);
+                gc.setFill(Color.web("#514e38"));
+                gc.fillRoundRect(10, 13, 14, 14, 4, 4);
+                gc.setFill(primary);
+                gc.fillOval(15, 4, 14, 15);
+                gc.setFill(Color.web("#d7c9a8"));
+                gc.fillOval(25, 10, 2.5, 2.5);
+                gc.setFill(Color.web("#302c24"));
+                gc.fillRect(27, 10, 2, 2);
+                gc.setStroke(Color.web("#394833"));
+                gc.setLineWidth(3.0);
+                gc.strokeLine(20, 17, 29, 22);
+                gc.strokeLine(11, 17, 5, 22);
+                gc.setStroke(Color.web("#a3b18a"));
+                gc.setLineWidth(1.0);
+                gc.strokeLine(17, 20, 22, 21);
+                gc.strokeLine(13, 25, 17, 24);
+            }
+            case SORCERER -> {
+                gc.setFill(primary);
+                gc.fillPolygon(new double[]{7, 23, 29, 26, 24, 5}, new double[]{12, 12, 25, 29, 30, 27}, 6);
+                gc.setFill(Color.web("#29223f"));
+                gc.fillOval(14, 4, 15, 17);
+                gc.setFill(Color.web("#e4c9a8"));
+                gc.fillOval(21, 8, 8, 10);
+                gc.setFill(Color.web("#29223f"));
+                gc.fillPolygon(new double[]{12, 25, 30, 21, 14}, new double[]{9, 2, 7, 8, 12}, 5);
+                gc.setFill(accent);
+                gc.fillOval(27, 11, 2.5, 2.5);
+                gc.setStroke(Color.web("#8b6846"));
+                gc.setLineWidth(2.0);
+                gc.strokeLine(5, 13, 5, 30);
+                gc.setFill(accent);
+                gc.fillOval(3, 10, 4, 4);
+            }
+            case DRAGON -> drawDragonSide(primary, accent, enemy.getAnimationTimer());
+        }
+        gc.restore();
+    }
+
+    private void drawDragonFront(double x, double y, double w, double h, Color primary, Color accent, double anim) {
+        double flap = Math.sin(anim) * 4.0;
+        gc.setFill(Color.web("#57231f"));
+        gc.fillPolygon(new double[]{x + 12, x - 2, x + 2, x + 15},
+                new double[]{y + 15, y + 7 - flap, y + 24, y + 22}, 4);
+        gc.fillPolygon(new double[]{x + w - 12, x + w + 2, x + w - 2, x + w - 15},
+                new double[]{y + 15, y + 7 - flap, y + 24, y + 22}, 4);
+        gc.setFill(primary);
+        gc.fillOval(x + 10, y + 10, w - 20, 17);
+        gc.fillOval(x + 11, y + 3, w - 22, 12);
+        gc.fillPolygon(new double[]{x + 12, x + 5, x + 12},
+                new double[]{y + 7, y + 2, y + 11}, 3);
+        gc.fillPolygon(new double[]{x + w - 12, x + w - 5, x + w - 12},
+                new double[]{y + 7, y + 2, y + 11}, 3);
+        gc.setFill(accent);
+        gc.fillOval(x + 13, y + 7, 2.5, 2.5);
+        gc.fillOval(x + w - 15.5, y + 7, 2.5, 2.5);
+        gc.setStroke(Color.web("#57231f"));
+        gc.setLineWidth(2.0);
+        gc.strokeLine(x + w / 2.0, y + 23, x + w / 2.0, y + 31);
+    }
+
+    private void drawDragonBack(double x, double y, double w, double h, Color primary, Color accent, double anim) {
+        double flap = Math.sin(anim) * 4.0;
+        gc.setFill(Color.web("#57231f"));
+        gc.fillPolygon(new double[]{x + 12, x - 3, x + 2, x + 15},
+                new double[]{y + 14, y + 5 - flap, y + 23, y + 21}, 4);
+        gc.fillPolygon(new double[]{x + w - 12, x + w + 3, x + w - 2, x + w - 15},
+                new double[]{y + 14, y + 5 - flap, y + 23, y + 21}, 4);
+        gc.setFill(primary);
+        gc.fillOval(x + 10, y + 8, w - 20, 19);
+        gc.fillOval(x + 11, y + 3, w - 22, 11);
+        gc.setFill(accent);
+        gc.fillPolygon(new double[]{x + 13, x + 16, x + 19, x + 16},
+                new double[]{y + 10, y + 14, y + 10, y + 7}, 4);
+        gc.fillPolygon(new double[]{x + w - 13, x + w - 16, x + w - 19, x + w - 16},
+                new double[]{y + 10, y + 14, y + 10, y + 7}, 4);
+        gc.setStroke(Color.web("#57231f"));
+        gc.setLineWidth(2.0);
+        gc.strokeLine(x + w / 2.0, y + 22, x + w / 2.0, y + 31);
+    }
+
+    private void drawDragonSide(Color primary, Color accent, double anim) {
+        double flap = Math.sin(anim) * 3.0;
+        gc.setFill(Color.web("#57231f"));
+        gc.fillPolygon(new double[]{7, 14, 20, 16, 9}, new double[]{15, 3 - flap, 11, 18, 23}, 5);
+        gc.setFill(primary);
+        gc.fillOval(7, 13, 17, 11);
+        gc.fillOval(20, 8, 11, 11);
+        gc.fillPolygon(new double[]{26, 32, 30, 26}, new double[]{13, 14, 18, 18}, 4);
+        gc.setFill(accent);
+        gc.fillOval(28, 11, 2.5, 2.5);
+        gc.setStroke(Color.web("#57231f"));
+        gc.setLineWidth(2.0);
+        gc.strokeLine(8, 18, 1, 26);
+        gc.strokeLine(11, 22, 10, 28);
+        gc.strokeLine(20, 22, 22, 28);
+        gc.strokeLine(23, 18, 28, 23);
+    }
+
     // 6. PAINÉIS OVERHEAD DE TELEMETRIA INDIVIDUAL
     // ==========================================================================
     /**
@@ -556,7 +831,7 @@ public class Renderer {
 
             // Clamping rígido dentro da área lógica útil (800x600) com margem de segurança de 6 px
             boxX = Math.max(6, Math.min(GameApplication.WIDTH - boxW - 6, boxX));
-            boxY = Math.min(GameApplication.HEIGHT - boxH - 46, boxY);
+            boxY = Math.min(GameApplication.HEIGHT - boxH - 6, boxY);
 
             // Cartão translúcido escuro com borda colorida na identidade do arquétipo
             gc.setFill(Color.web("#0b090a", 0.90));
@@ -634,7 +909,7 @@ public class Renderer {
 
         // Restringe horizontal e verticalmente dentro das margens visíveis da tela
         boxX = Math.max(6, Math.min(GameApplication.WIDTH - boxW - 6, boxX));
-        boxY = Math.min(GameApplication.HEIGHT - boxH - 46, boxY);
+        boxY = Math.min(GameApplication.HEIGHT - boxH - 6, boxY);
 
         gc.setFill(Color.web("#0b090a", 0.88));
         gc.fillRoundRect(boxX, boxY, boxW, boxH, 6, 6);
@@ -647,7 +922,7 @@ public class Renderer {
 
         // Linha 1: Rótulo identificador do protagonista em dourado
         gc.setFill(Color.web("#ffd166"));
-        gc.fillText("[PALADINO] - JOGADOR", boxX + 6, boxY + 13);
+        gc.fillText("[GUERREIRO] - JOGADOR", boxX + 6, boxY + 13);
 
         // Linha 2: Material e peso nominal A* da célula sob o centro do jogador
         gc.setFont(Font.font("Consolas", FontWeight.NORMAL, 9));
@@ -660,5 +935,68 @@ public class Renderer {
         gc.setFill(speedColor);
         gc.fillText(String.format("Vel: %.0f/%.0f px/s | %s",
                 player.getCurrentSpeed(), player.getBaseSpeed(), player.getStatusEffect()), boxX + 6, boxY + 39);
+    }
+
+    // ==========================================================================
+    // 7. BARRA SUPERIOR DE TELEMETRIA GLOBAL E NOTIFICAÇÕES
+    // ==========================================================================
+    /**
+     * Renderiza o painel fixo no topo ({@code 800 x 34 px}) com identificação do projeto e bioma,
+     * taxa instantânea de quadros por segundo (FPS), passo temporal ({@code deltaTime}), atalhos de teclado
+     * e o toast de notificação temporário centralizado logo abaixo do cabeçalho.
+     *
+     * @param world     Mundo ativo fornecendo mapa, lista de inimigos e notificação pendente.
+     * @param deltaTime Intervalo do quadro em segundos (protegido contra divisão por zero).
+     */
+    private void drawGlobalTelemetryHeader(GameWorld world, double deltaTime) {
+        // Fundo escuro semitransparente de 34 px ao longo de toda a largura superior
+        gc.setFill(Color.web("#050505", 0.90));
+        gc.fillRect(0, 0, GameApplication.WIDTH, 34);
+
+        // Filete separador inferior delimitando a área de instrumentação
+        gc.setStroke(Color.web("#2b2d42"));
+        gc.setLineWidth(1.0);
+        gc.strokeLine(0, 34, GameApplication.WIDTH, 34);
+
+        gc.setFont(Font.font("Consolas", FontWeight.BOLD, 11));
+        gc.setTextAlign(TextAlignment.LEFT);
+
+        // Coluna esquerda: título do sistema e bioma em execução
+        gc.setFill(Color.web("#d8b4c8"));
+        gc.fillText("SENTINELA MEDIEVAL", 12, 16);
+
+        gc.setFont(Font.font("Consolas", FontWeight.NORMAL, 10));
+        gc.setFill(Color.web("#a8dadc"));
+        gc.fillText(String.format("MAPA: %s", world.getTileMap().getCurrentMapType().getTitle().toUpperCase()), 12, 28);
+
+        // Coluna central: FPS protegido contra divisão por zero caso deltaTime tenda a zero
+        int fps = (int) (1.0 / Math.max(0.0001, deltaTime));
+        gc.setFill(Color.web("#e0e1dd"));
+        gc.fillText(String.format("FPS: %d | Delta: %.3fs | Perseguidores: %d/4",
+                fps, deltaTime, world.getEnemies().size()), 260, 20);
+
+        // Coluna direita: referência rápida de comandos interativos
+        gc.setFill(Color.web("#ced4da"));
+        gc.fillText("[E] Acionar Portão | [H] HUD IA | [T] Trocar Mapa", 520, 20);
+
+        // Faixa flutuante de notificação temporária exibida em transições e acionamentos manuais
+        String notification = world.getLastNotification();
+        if (notification != null) {
+            double notifW = 320;
+            double notifH = 22;
+            double nx = (GameApplication.WIDTH - notifW) / 2.0;
+            double ny = 40;
+
+            gc.setFill(Color.web("#000000", 0.85));
+            gc.fillRoundRect(nx, ny, notifW, notifH, 6, 6);
+            gc.setStroke(Color.web("#48cae4"));
+            gc.setLineWidth(1.0);
+            gc.strokeRoundRect(nx, ny, notifW, notifH, 6, 6);
+
+            gc.setFill(Color.web("#48cae4"));
+            gc.setFont(Font.font("Consolas", FontWeight.BOLD, 10));
+            gc.setTextAlign(TextAlignment.CENTER);
+            gc.fillText(notification, GameApplication.WIDTH / 2.0, ny + 15);
+        }
     }
 }

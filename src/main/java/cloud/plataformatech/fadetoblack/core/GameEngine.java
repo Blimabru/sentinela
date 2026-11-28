@@ -37,9 +37,6 @@ public class GameEngine extends AnimationTimer {
     private boolean hKeyWasPressed = false;
     private boolean tKeyWasPressed = false;
     private boolean f12KeyWasPressed = false;
-    private boolean jKeyWasPressed = false;
-    private boolean kKeyWasPressed = false;
-    private boolean lKeyWasPressed = false;
 
     /**
      * Instancia o motor acoplando entrada, domínio de simulação e renderizador gráfico.
@@ -50,8 +47,6 @@ public class GameEngine extends AnimationTimer {
     public GameEngine(Scene scene, Canvas canvas) {
         this.canvas = canvas;
         this.inputManager = new InputManager(scene);
-        // Mouse: mira de combate nas quatro direções e ataque com o botão esquerdo
-        this.inputManager.attachMouse(canvas);
         this.gameWorld = new GameWorld();
         this.renderer = new Renderer(canvas.getGraphicsContext2D());
     }
@@ -124,25 +119,6 @@ public class GameEngine extends AnimationTimer {
             gameWorld.setNotification("Screenshot salva: " + filename);
         }
         f12KeyWasPressed = f12Pressed;
-
-        // [J] / [L] / [K] - Testes da HUD: causa dano, cura e concede Fé (ainda sem regras de combate)
-        boolean jPressed = inputManager.isKeyPressed(KeyCode.J);
-        if (jPressed && !jKeyWasPressed) {
-            gameWorld.getPlayer().takeDamage(10);
-        }
-        jKeyWasPressed = jPressed;
-
-        boolean lPressed = inputManager.isKeyPressed(KeyCode.L);
-        if (lPressed && !lKeyWasPressed) {
-            gameWorld.getPlayer().heal(10);
-        }
-        lKeyWasPressed = lPressed;
-
-        boolean kPressed = inputManager.isKeyPressed(KeyCode.K);
-        if (kPressed && !kKeyWasPressed) {
-            gameWorld.getPlayer().gainFaith(10);
-        }
-        kKeyWasPressed = kPressed;
     }
 
     /**
