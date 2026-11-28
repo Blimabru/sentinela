@@ -11,8 +11,8 @@ import java.util.List;
  *
  * <p>Mantém exatamente {@code 20 x 15} células de {@value #TILE_SIZE} px ({@code 800 x 600} pixels
  * lógicos em {@code GameApplication}), constrói a topografia estratégica de cada bioma para
- * evidenciar decisões de custo no algoritmo A* (desvios de piche, travessias por pontes alternadas
- * e escolhas entre gelo veloz vs. neve densa) e sincroniza obstáculos móveis e portais.</p>
+ * evidenciar decisões de custo no algoritmo A* dos perseguidores (desvios de piche, travessias por pontes
+ * alternadas e escolhas entre gelo veloz vs. neve densa) e sincroniza obstáculos móveis e portais.</p>
  */
 public class TileMap {
 
@@ -99,7 +99,7 @@ public class TileMap {
     /**
      * Monta o layout tático da Masmorra Sombria: corredores divididos por muralhas centrais,
      * bolsões estratégicos de piche (custo 4) e lama (custo 2) para forçar divergência de rotas
-     * entre Demônio, Morcego e Espírito, além de portão central e porta deslizante alternados.
+     * entre os arquétipos perseguidores, além de portão central e porta deslizante alternados.
      */
     private void buildDungeonMap() {
         // Preenchimento base com moldura perimetral sólida de pedra
@@ -163,7 +163,7 @@ public class TileMap {
     // ==========================================================================
     /**
      * Monta a Floresta Corrompida: um rio intransponível na coluna 10 corta o mapa de norte a sul,
-     * tornando as duas pontes levadiças alternadas as únicas travessias possíveis e demonstrando
+     * tornando as duas pontes levadiças alternadas as únicas travessias possíveis para os terrestres e demonstrando
      * replanejamento completo de rota do A* entre os extremos norte e sul do rio.
      */
     private void buildForestMap() {
@@ -260,7 +260,7 @@ public class TileMap {
         for (int c = 3; c <= 7; c++) map[c][3] = new Tile(c, 3, TerrainType.WALL);
         for (int c = 13; c <= 17; c++) map[c][11] = new Tile(c, 11, TerrainType.WALL);
 
-        // Corredores de gelo polido (custo 1, +35% velocidade, ativa inércia no Player)
+        // Corredores de gelo polido (custo 1, +35% velocidade, ativa inércia no guerreiro)
         for (int c = 4; c <= 8; c++) {
             for (int r = 6; r <= 8; r++) {
                 map[c][r] = new Tile(c, r, TerrainType.ICE);

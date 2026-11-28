@@ -15,7 +15,7 @@ import javafx.stage.Stage;
 import java.util.List;
 
 /**
- * Ponto de entrada da camada JavaFX para o {@code Project Fade to Black}.
+ * Ponto de entrada da camada JavaFX para a aventura medieval.
  *
  * <p>Orquestra a criação da janela gráfica ({@link Stage}), a resolução lógica base vs. escala HiDPI,
  * a inicialização do {@link GameEngine} e o roteamento opcional para geração automatizada de
@@ -42,7 +42,7 @@ public class GameApplication extends Application {
      */
     @Override
     public void start(Stage primaryStage) {
-        primaryStage.setTitle("Project Fade to Black - IA & Telemetria");
+        primaryStage.setTitle("Sentinela Medieval - Aventura 2D");
 
         // Verifica antecipadamente se foi solicitado o modo headless/CLI de capturas
         List<String> rawArgs = getParameters().getRaw();
