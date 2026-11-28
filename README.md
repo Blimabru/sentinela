@@ -244,9 +244,9 @@ O mundo físico contém mecanismos autônomos que alteram a conectividade do gra
 ```mermaid
 stateDiagram-v2
     [*] --> Fechado
-    Fechado --> Abrindo : Temporizador expira ou Tecla [E]
+    Fechado --> Abrindo : Temporizador expira ou Tecla [ESPAÇO]
     Abrindo --> Aberto : Transição gráfica atinge 1.0
-    Aberto --> Fechando : Temporizador expira ou Tecla [E]
+    Aberto --> Fechando : Temporizador expira ou Tecla [ESPAÇO]
     Fechando --> Fechado : Transição gráfica atinge 0.0
 
     state Aberto {
@@ -316,7 +316,12 @@ Para viabilizar a auditoria científica do funcionamento dos algoritmos em tempo
 | Tecla | Ação | Descrição Técnica |
 | :---: | :--- | :--- |
 | **`W`, `A`, `S`, `D`** ou **Setas** | Movimentação | Aplica vetor de deslocamento com checagem de colisão AABB desacoplada. |
-| **`E`** ou **`ESPAÇO`** | Acionamento Mecânico | Inverte o estado de abertura/fechamento do obstáculo dinâmico a até 100 px. |
+| **`ESPAÇO`** | Acionamento Mecânico | Inverte o estado de abertura/fechamento do obstáculo dinâmico a até 100 px. |
+| **Botão esquerdo do mouse** | Golpe corpo a corpo | Ataca em curto alcance na direção (cima, baixo, esquerda ou direita) em que o cursor está em relação ao Paladino. Cada acerto em um inimigo gera **+20 de Fé na Luz** (errar não gera). |
+| **`Q`** | Magia de Cura | Custa **50 de Fé** e restaura 30 de vida. Não gasta Fé se a vida já está cheia. |
+| **`E`** | Raio de Luz | Custa **20 de Fé**; dispara um projétil de longo alcance na direção do cursor. |
+| *(passivo)* | Dano de contato | Encostar em qualquer inimigo tira **20 de vida** (1 s de imunidade após cada dano). Ao zerar a vida, o Paladino desperta no início do bioma com vida cheia e Fé zerada. |
+| **`J`** / **`L`** / **`K`** | Testes da HUD | Tiram 10 de vida / curam 10 de vida / dão 10 de Fé. |
 | **`H`** | Alternar HUD de Telemetria | Alterna ciclicamente entre os modos **Completo** (4 linhas de métricas), **Compacto** e **Oculto**. |
 | **`T`** | Teletransporte Imediato | Transita ciclicamente entre os 3 biomas do jogo para testes de rotas. |
 | **`F12`** | Captura de Tela | Exporta instantaneamente um frame rasterizado em PNG de alta definição para `docs/screenshots/`. |
@@ -560,7 +565,7 @@ location / {
 Ao acessar `https://fadetoblack.seudominio.com` no seu navegador:
 - A página se conecta instantaneamente ao servidor via WebSocket;
 - O jogo ajusta a resolução do canvas automaticamente ao tamanho da janela do navegador;
-- Os comandos de teclado (`WASD`, `E`, `H`, `T`) respondem com baixa latência em 60 FPS direto na aba da web!
+- Os comandos de teclado (`WASD`, `Q`, `E`, `H`, `T` e mouse) respondem com baixa latência em 60 FPS direto na aba da web!
 
 ---
 
