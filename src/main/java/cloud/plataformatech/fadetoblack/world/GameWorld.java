@@ -37,6 +37,9 @@ public class GameWorld {
     private double cameraY = 0.0;
     // Fim de jogo: ligado quando a vida do Paladino chega a zero (o mundo para até o GameEngine reiniciar)
     private boolean gameOver = false;
+    // Chefe final das Terras do Fogo (null fora delas ou depois de morto) e fim de jogo por vitória
+    private Enemy boss = null;
+    private boolean victory = false;
     // Quantos inimigos o bioma atual criou (a lista diminui conforme eles morrem)
     private int enemiesSpawned = 0;
 
@@ -54,13 +57,14 @@ public class GameWorld {
     private double notificationTimer = 5.0;
 
     /**
-     * Inicializa o mundo de jogo posicionando o jogador no bioma inicial ({@link MapType#DUNGEON})
-     * e gerando a primeira formação dos três arquétipos de inimigos autônomos.
+     * Inicializa o mundo de jogo posicionando o jogador no bioma inicial ({@link MapType#FOREST})
+     * e gerando a primeira formação de inimigos autônomos.
      */
     public GameWorld() {
-        this.tileMap = new TileMap(MapType.DUNGEON);
-        this.player = new Player(4 * TileMap.TILE_SIZE, 4 * TileMap.TILE_SIZE);
-        spawnEnemiesForMap(MapType.DUNGEON);
+        this.tileMap = new TileMap(MapType.FOREST);
+        this.player = new Player(MapType.FOREST.getSpawnCol() * TileMap.TILE_SIZE,
+                MapType.FOREST.getSpawnRow() * TileMap.TILE_SIZE);
+        spawnEnemiesForMap(MapType.FOREST);
         updateCamera();
     }
 
@@ -73,34 +77,23 @@ public class GameWorld {
     private void spawnEnemiesForMap(MapType mapType) {
         enemies.clear();
         enemiesSpawned = 0;
+        boss = null;
 
         switch (mapType) {
             case DUNGEON -> spawnDungeonEnemies();
-            case FOREST -> {
-                // Demônio patrulhando a margem leste do rio
-                enemies.add(new Enemy(EnemyArchetype.DEMON, 16 * TileMap.TILE_SIZE, 12 * TileMap.TILE_SIZE, tileMap));
-                // Morcego sobrevoando a clareira norte
-                enemies.add(new Enemy(EnemyArchetype.BAT, 17 * TileMap.TILE_SIZE, 2 * TileMap.TILE_SIZE, tileMap));
-                // Espírito espreitando próximo à margem central (cruza o rio e as paredes em linha reta)
-                enemies.add(new Enemy(EnemyArchetype.GHOST, 12 * TileMap.TILE_SIZE, 8 * TileMap.TILE_SIZE, tileMap));
-            }
-            case SNOW -> {
-                // Demônio encurralando a passagem sudeste
-                enemies.add(new Enemy(EnemyArchetype.DEMON, 16 * TileMap.TILE_SIZE, 11 * TileMap.TILE_SIZE, tileMap));
-                // Morcego no topo nevado (mitiga parcialmente a neve profunda)
-                enemies.add(new Enemy(EnemyArchetype.BAT, 15 * TileMap.TILE_SIZE, 2 * TileMap.TILE_SIZE, tileMap));
-                // Espírito próximo ao setor sul com neve densa (imune ao atolamento e às paredes)
-                enemies.add(new Enemy(EnemyArchetype.GHOST, 8 * TileMap.TILE_SIZE, 12 * TileMap.TILE_SIZE, tileMap));
-            }
+            case FOREST -> spawnForestEnemies();
+            case LAVA -> spawnLavaEnemies();
         }
         enemiesSpawned = enemies.size();
     }
 
-    // Alcance de detecção (px) por arquétipo na Masmorra: os inimigos vigiam suas salas e só perseguem
+    // Alcance de detecção (px) por arquétipo nos biomas grandes (Floresta, Masmorra e Terras do Fogo): os inimigos vigiam suas salas e só perseguem
     // quando o Paladino chega perto (o Morcego "ouve" de mais longe; o Demônio é o menos atento).
     private static final double DEMON_AGGRO = 280.0;
     private static final double BAT_AGGRO = 360.0;
     private static final double GHOST_AGGRO = 320.0;
+    // O chefe enxerga bem de longe: acorda assim que o Paladino entra na câmara do portal
+    private static final double BOSS_AGGRO = 420.0;
 
     /**
      * Posiciona os 16 inimigos da Masmorra (8 Demônios, 4 Morcegos e 4 Espíritos) distribuídos pelas salas:
@@ -132,6 +125,62 @@ public class GameWorld {
         spawn(EnemyArchetype.DEMON, 33, 23, DEMON_AGGRO);
         spawn(EnemyArchetype.DEMON, 36, 27, DEMON_AGGRO);
         spawn(EnemyArchetype.BAT, 30, 27, BAT_AGGRO);
+    }
+
+    /**
+     * Posiciona os 13 inimigos da Floresta (5 Demônios, 4 Morcegos e 4 Espíritos). É o primeiro bioma, então
+     * o acampamento inicial fica vazio e os grupos se espalham pelas duas margens do rio.
+     */
+    private void spawnForestEnemies() {
+        // Margem oeste
+        spawn(EnemyArchetype.BAT, 10, 8, 240.0);
+        spawn(EnemyArchetype.DEMON, 6, 13, DEMON_AGGRO);
+        spawn(EnemyArchetype.GHOST, 17, 5, GHOST_AGGRO);
+        spawn(EnemyArchetype.BAT, 16, 12, BAT_AGGRO);
+        spawn(EnemyArchetype.DEMON, 15, 17, DEMON_AGGRO);
+        spawn(EnemyArchetype.GHOST, 12, 25, GHOST_AGGRO);
+        // Margem leste, parte norte (perto do portal da Masmorra)
+        spawn(EnemyArchetype.DEMON, 26, 4, DEMON_AGGRO);
+        spawn(EnemyArchetype.BAT, 31, 8, BAT_AGGRO);
+        spawn(EnemyArchetype.GHOST, 35, 3, GHOST_AGGRO);
+        spawn(EnemyArchetype.DEMON, 36, 4, DEMON_AGGRO);
+        // Margem leste, parte sul
+        spawn(EnemyArchetype.BAT, 26, 19, BAT_AGGRO);
+        spawn(EnemyArchetype.DEMON, 30, 22, DEMON_AGGRO);
+        spawn(EnemyArchetype.GHOST, 34, 26, GHOST_AGGRO);
+    }
+
+    /**
+     * Posiciona os 15 inimigos comuns das Terras do Fogo (7 Demônios, 4 Morcegos e 4 Espíritos) distribuídos pelos
+     * setores do vulcão, mais o chefe final. É o último bioma: o setor da chegada é mais calmo e a câmara do
+     * portal de saída, do outro lado do riacho de lava, tem os guardas e o chefe.
+     */
+    private void spawnLavaEnemies() {
+        // Setor noroeste (chegada): um morcego distante, que só acorda se o Paladino se aproximar
+        spawn(EnemyArchetype.BAT, 12, 6, 240.0);
+        spawn(EnemyArchetype.DEMON, 16, 4, DEMON_AGGRO);
+        spawn(EnemyArchetype.GHOST, 18, 10, GHOST_AGGRO);
+        spawn(EnemyArchetype.DEMON, 9, 12, DEMON_AGGRO);
+        // Setor nordeste (além do paredão de basalto)
+        spawn(EnemyArchetype.DEMON, 25, 5, DEMON_AGGRO);
+        spawn(EnemyArchetype.BAT, 30, 12, BAT_AGGRO);
+        spawn(EnemyArchetype.GHOST, 35, 7, GHOST_AGGRO);
+        spawn(EnemyArchetype.DEMON, 28, 10, DEMON_AGGRO);
+        // Câmara sudoeste
+        spawn(EnemyArchetype.DEMON, 11, 19, DEMON_AGGRO);
+        spawn(EnemyArchetype.GHOST, 7, 27, GHOST_AGGRO);
+        // Centro-sul: vigia o pouso das pontes do rio principal
+        spawn(EnemyArchetype.DEMON, 21, 17, DEMON_AGGRO);
+        spawn(EnemyArchetype.BAT, 24, 22, BAT_AGGRO);
+        spawn(EnemyArchetype.GHOST, 17, 26, GHOST_AGGRO);
+        // Câmara do portal (sudeste): guardas finais
+        spawn(EnemyArchetype.DEMON, 31, 23, DEMON_AGGRO);
+        spawn(EnemyArchetype.BAT, 30, 19, BAT_AGGRO);
+        // Chefe final: o Senhor do Fogo guarda o portal de saída, no canto sudeste
+        double bossOffset = (TileMap.TILE_SIZE - Enemy.BOSS_SIZE) / 2.0;
+        boss = Enemy.createBoss(35 * TileMap.TILE_SIZE + bossOffset, 26 * TileMap.TILE_SIZE + bossOffset,
+                tileMap, BOSS_AGGRO);
+        enemies.add(boss);
     }
 
     /** Cria um inimigo centralizado no tile (col, row) com o alcance de detecção informado. */
@@ -169,7 +218,7 @@ public class GameWorld {
      * @param input     Gerenciador de teclado consultado para movimentação e interação com obstáculos.
      */
     public void update(double deltaTime, InputManager input) {
-        if (gameOver) {
+        if (gameOver || victory) {
             return;
         }
         if (notificationTimer > 0) {
@@ -192,6 +241,10 @@ public class GameWorld {
 
         // 3b. Combate: golpe (mouse), cura [Q], Raio de Luz [E], projéteis e remoção de inimigos mortos
         updateCombat(deltaTime, input);
+        if (victory) {
+            // O chefe caiu neste quadro: congela o mundo sem aplicar mais dano ao Paladino
+            return;
+        }
 
         // 4. Verifica colisão central com portais interdimensionais respeitando o cooldown pós-viagem
         if (player.canTeleport()) {
@@ -225,8 +278,8 @@ public class GameWorld {
      */
     private void updateFireballs(double deltaTime) {
         for (Enemy enemy : enemies) {
-            Fireball shot = enemy.pollFireball();
-            if (shot != null) {
+            Fireball shot;
+            while ((shot = enemy.pollFireball()) != null) {
                 fireballs.add(shot);
             }
         }
@@ -306,6 +359,14 @@ public class GameWorld {
         }
         projectiles.removeIf(p -> !p.isAlive());
         enemies.removeIf(Enemy::isDead);
+
+        // Chefe derrotado: o Paladino venceu o jogo (a tela de vitória assume no GameEngine)
+        if (boss != null && boss.isDead()) {
+            victory = true;
+            boss = null;
+            projectiles.clear();
+            fireballs.clear();
+        }
     }
 
     /** Cura do Paladino ({@link Player#HEAL_COST} de Fé). Não gasta Fé se a vida já está cheia. */
@@ -365,13 +426,24 @@ public class GameWorld {
         return gameOver;
     }
 
+    /** @return {@code true} quando o chefe final foi derrotado e a tela de vitória deve ser exibida. */
+    public boolean isVictory() {
+        return victory;
+    }
+
+    /** @return O chefe final vivo do bioma atual, ou {@code null} se não há chefe em campo. */
+    public Enemy getBoss() {
+        return boss;
+    }
+
     /**
-     * Reinicia o jogo do começo: Paladino com vida cheia e Fé zerada na sala inicial da Masmorra, com todos
+     * Reinicia o jogo do começo: Paladino com vida cheia e Fé zerada na sala inicial da Floresta, com todos
      * os inimigos de volta aos seus lugares.
      */
     public void restart() {
         gameOver = false;
-        changeMap(MapType.DUNGEON, 4, 4);
+        victory = false;
+        changeMap(MapType.FOREST, MapType.FOREST.getSpawnCol(), MapType.FOREST.getSpawnRow());
         player.restoreAfterDeath();
         setNotification("A jornada recomeça...");
     }

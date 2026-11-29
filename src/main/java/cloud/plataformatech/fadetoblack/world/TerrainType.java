@@ -20,26 +20,26 @@ public enum TerrainType {
     STONE_FLOOR("Pedra Regular", true, 1, 1.0, Color.web("#2b2d42"), Color.web("#3d405b")),
     /** Solo vegetal firme predominante na Floresta Corrompida. */
     GRASS("Grama da Floresta", true, 1, 1.0, Color.web("#2d6a4f"), Color.web("#40916c")),
-    /** Neve compactada transitável nas planícies do Pico Nevado. */
-    SNOW_FLOOR("Neve Compacta", true, 1, 1.0, Color.web("#e0e1dd"), Color.web("#ffffff")),
+    /** Basalto vulcânico resfriado, transitável em todas as Terras do Fogo. */
+    BASALT_FLOOR("Basalto Vulcânico", true, 1, 1.0, Color.web("#3b2a26"), Color.web("#5a403a")),
 
     // --- 2. Terrenos com Penalidade ou Modificador Físico Especial ---
     /** Lamaçal pantanoso: reduz velocidade à metade (50%) e dobra o custo no grafo A* (peso 2). */
     MUD("Lamaçal Denso", true, 2, 0.50, Color.web("#582f0e"), Color.web("#7f4f24")),
     /** Piche altamente viscoso: reduz velocidade a 25% e impõe penalidade severa (peso 4) para forçar desvios. */
     TAR("Piche Viscoso", true, 4, 0.25, Color.web("#141115"), Color.web("#262329")),
-    /** Neve acumulada profunda: desacelera em 65% (multiplicador 0.35) e custa 3 unidades no A*. */
-    DEEP_SNOW("Neve Profunda", true, 3, 0.35, Color.web("#b8c0c8"), Color.web("#d0d6dc")),
-    /** Placa de gelo polido: amplia teto de velocidade em +35% com custo nominal 1 e ativa física inercial. */
-    ICE("Gelo Escorregadio", true, 1, 1.35, Color.web("#a8dadc"), Color.web("#f1faee")),
+    /** Cinzas vulcânicas acumuladas: desaceleram em 65% (multiplicador 0.35) e custam 3 unidades no A*. */
+    ASH("Cinzas Vulcânicas", true, 3, 0.35, Color.web("#6e6764"), Color.web("#948c88")),
+    /** Obsidiana polida: amplia teto de velocidade em +35% com custo nominal 1 e ativa física inercial. */
+    OBSIDIAN("Obsidiana Polida", true, 1, 1.35, Color.web("#2b2740"), Color.web("#9c8fe0")),
 
     // --- 3. Barreiras Naturais e Arquitetônicas Permanentemente Intransponíveis ---
     /** Bloco maciço de alvenaria, rocha ou vegetação fechada utilizado em perímetros e labirintos. */
     WALL("Muralha de Pedra", false, 0, 0.0, Color.web("#1b1b1e"), Color.web("#373737")),
     /** Leito fluvial profundo atravessável apenas quando coberto por uma ponte levadiça abaixada. */
     WATER("Água Profunda", false, 0, 0.0, Color.web("#1d3557"), Color.web("#457b9d")),
-    /** Fenda glacial intransponível que bloqueia passagem quando a ponte retrátil está erguida. */
-    ABYSS("Abismo Sombrio", false, 0, 0.0, Color.web("#0d0d0d"), Color.web("#1a1a1a")),
+    /** Rio de lava incandescente intransponível; só pode ser cruzado sobre uma ponte levadiça abaixada. */
+    LAVA("Lava Incandescente", false, 0, 0.0, Color.web("#d9480f"), Color.web("#ffb703")),
 
     // --- 4. Estruturas Especiais e Sobreposições Dinâmicas (DynamicOverride) ---
     /** Célula marcadora de portal interdimensional transitável pelo jogador e pelos inimigos. */
@@ -95,7 +95,7 @@ public enum TerrainType {
     /**
      * Retorna o escalar multiplicativo aplicado à velocidade base sobre este solo.
      *
-     * @return Fator real (ex.: {@code 0.25} para 25% no piche, {@code 1.35} para 135% no gelo).
+     * @return Fator real (ex.: {@code 0.25} para 25% no piche, {@code 1.35} para 135% na obsidiana).
      */
     public double getSpeedMultiplier() {
         return speedMultiplier;

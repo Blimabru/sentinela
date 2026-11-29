@@ -83,7 +83,7 @@ public enum EnemyArchetype {
      */
     public int modifyTerrainCost(Tile tile) {
         return switch (this) {
-            // Demônio percebe a resistência plena do solo (custo integral de lama, piche e neve)
+            // Demônio percebe a resistência plena do solo (custo integral de lama, piche e cinzas)
             case DEMON -> tile.getMovementCost();
             // Morcego voa rente ao solo: reduz penalidades pela metade com arredondamento superior mínimo de 1
             case BAT -> tile.getMovementCost() > 1 ? Math.max(1, (tile.getMovementCost() + 1) / 2) : 1;
@@ -106,7 +106,7 @@ public enum EnemyArchetype {
             case BAT -> tile.getSpeedMultiplier() < 1.0
                     ? Math.min(1.0, tile.getSpeedMultiplier() * 1.5)
                     : tile.getSpeedMultiplier();
-            // Espírito é imune a atolamento e neve profunda por levitação contínua
+            // Espírito é imune a atolamento e cinzas densas por levitação contínua
             case GHOST -> 1.0;
         };
     }

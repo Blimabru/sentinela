@@ -40,11 +40,11 @@ Todos os números de equilíbrio são constantes no topo de `Enemy.java` (`BAT_*
 ## Masmorra Sombria maior (40 x 30 tiles)
 
 O primeiro bioma agora tem **40 x 30 tiles (1600 x 1200 px, 4x a área da tela)** e uma câmera que acompanha
-o Paladino (`GameWorld.getCameraX/Y`). A Floresta e o Pico Nevado continuam 20 x 15 e ainda não rolam.
+o Paladino (`GameWorld.getCameraX/Y`). As Terras do Fogo (ex-Pico Nevado) também têm 40 x 30 e rolam com a câmera.
 
 - **Layout**: 9 salas em grade 3 x 3 (A, B, C / W, G, E / D, F, H) ligadas por corredores de 2 tiles. Há piche,
   lama, pilares, um altar no salão central e 5 portões/portas que alternam sozinhos. Portal da Floresta na sala
-  inicial e portal do Pico Nevado na sala sudeste. O desenho está em `TileMap.buildDungeonMap()`.
+  inicial e portal das Terras do Fogo na sala sudeste. O desenho está em `TileMap.buildDungeonMap()`.
 - **16 inimigos** (antes eram 3): 8 Demônios, 4 Morcegos e 4 Espíritos, distribuídos pelas salas. A sala inicial é
   quase vazia e a dificuldade sobe no salão central e na sala do portal. Posições em `GameWorld.spawnDungeonEnemies()`.
 - **Detecção por distância**: os inimigos vigiam o ponto onde nasceram e só perseguem quando o Paladino chega
@@ -75,3 +75,49 @@ Quando a vida do Paladino chega a 0 o mundo congela, o cenário escurece em verm
 Os botões só respondem depois de 0,8 s, para que um clique ou tecla do combate não escolha uma opção sem querer.
 O estado fica em `GameWorld.isGameOver()/restart()`, o fluxo em `GameEngine.handleGameOver()` e o desenho em
 `Renderer.drawGameOver()`.
+
+## Floresta Corrompida: agora é o primeiro bioma (40 x 30 tiles)
+
+- **Ordem do jogo**: Floresta -> Masmorra -> Terras do Fogo. A partida começa no acampamento (sudoeste) da Floresta; o
+  portal no extremo nordeste leva à Masmorra, e o portal do canto sudeste da Masmorra leva às Terras do Fogo. Os portais
+  de volta também existem. "Tentar novamente" e "Novo jogo" recomeçam na Floresta.
+- **Layout** (`TileMap.buildForestMap()`): rio vertical na coluna 20 com 3 pontes levadiças em fases diferentes,
+  afluente na linha 15 com ponte própria, acampamento cercado por paliçada com porta deslizante, bosques sólidos,
+  lamaçais e poças de piche.
+- **13 inimigos** (5 Demônios, 4 Morcegos, 4 Espíritos) em `GameWorld.spawnForestEnemies()`, com a mesma detecção por
+  distância da Masmorra. O acampamento inicial começa vazio.
+- **Telemetria da IA sobre os monstros removida**: os cartões com estado, A* e custo de rota que ficavam acima da
+  cabeça dos inimigos não aparecem mais. O painel de estado sobre o Paladino e as linhas de rota A* dos monstros
+  também foram removidos; a HUD do topo continua, e a tecla [H] alterna o nível de detalhe dela.
+
+## Terras do Fogo: substitui o Pico Nevado (40 x 30 tiles)
+
+O terceiro bioma agora é uma caldeira vulcânica do mesmo tamanho da Masmorra e da Floresta (`MapType.LAVA`).
+
+- **Terrenos novos** (`TerrainType`), com a mesma mecânica dos antigos: `BASALT_FLOOR` (piso normal, custo 1),
+  `ASH` (cinzas, custo 3 e 35% de velocidade, no lugar da neve profunda), `OBSIDIAN` (obsidiana polida, 135% de
+  velocidade e inércia, no lugar do gelo) e `LAVA` (intransponível, no lugar do abismo; só se cruza sobre ponte).
+- **Layout** (`TileMap.buildLavaMap()`): rio de lava horizontal nas linhas 14 e 15 com 3 pontes levadiças em fases
+  diferentes, paredões de basalto nas colunas 22 (norte) e 14 (sul) com portas deslizantes, riacho de lava vertical na
+  coluna 27 com 2 pontes protegendo a câmara do portal, poças de lava, pistas de obsidiana e campos de cinzas.
+- **Portais**: chegada pelo portal da Masmorra no noroeste (o Paladino aparece no tile 4,5) e portal de volta à Floresta
+  no extremo sudeste. O portal noroeste leva de volta à Masmorra.
+- **15 inimigos comuns** (7 Demônios, 4 Morcegos, 4 Espíritos) em `GameWorld.spawnLavaEnemies()`, com a mesma
+  detecção por distância dos outros biomas grandes, **mais o chefe final** (veja abaixo).
+- A lava é desenhada com brilho pulsante no `Renderer.drawLavaTile()`.
+
+## Chefe final e tela de vitória
+
+- **Senhor do Fogo** (`Enemy.createBoss`): um Demônio gigante (56 px, o sprite do Demônio ampliado e com coroa
+  dourada) com **500 de vida** (20 golpes do Paladino). Guarda o portal de saída, no canto sudeste das Terras do Fogo,
+  e acorda quando o Paladino chega a 420 px. Só existe nesse mapa e volta com vida cheia sempre que o mapa é carregado.
+- **Ataques**: dispara um leque de **3 Bolas de Fogo** (cooldown de 2,2 s, conjuração de 0,65 s com um orbe de aviso
+  maior que o do Demônio comum) e é 12% mais rápido que um Demônio. Abaixo de **50% de vida** entra em **fúria**:
+  leque de **5 bolas**, cooldown de 1,5 s, conjuração de 0,45 s e 30% mais rápido (a aura fica laranja).
+- **Barra de vida**: aparece sob a barra superior da HUD enquanto o chefe persegue o Paladino
+  (`GameHud.drawBossBar`).
+- **Vitória**: quando o chefe morre, `GameWorld` marca `victory`, congela o mundo e limpa os projéteis. O
+  `GameEngine` mostra a tela **"VOCÊ VENCEU!"** (`Renderer.drawVictory`) com "Jogar novamente" (recomeça na Floresta)
+  e "Sair" (volta ao menu inicial), no mesmo fluxo da tela de game over.
+- Todos os valores de equilíbrio do chefe são constantes públicas no topo de `Enemy` (`BOSS_HEALTH`, `BOSS_SIZE`,
+  `BOSS_ENRAGE_RATIO`, `BOSS_FIREBALL_MAX_RANGE`).

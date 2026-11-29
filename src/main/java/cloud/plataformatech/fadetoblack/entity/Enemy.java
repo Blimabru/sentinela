@@ -5,6 +5,7 @@ import cloud.plataformatech.fadetoblack.ai.Node;
 import cloud.plataformatech.fadetoblack.world.Tile;
 import cloud.plataformatech.fadetoblack.world.TileMap;
 
+import java.util.ArrayDeque;
 import java.util.List;
 
 /**
@@ -22,8 +23,10 @@ public class Enemy {
     private double x;
     private double y;
     // Dimensões reduzidas em relação ao tile (32 vs 40 px) para garantir folga de 4 px nas bordas de corredores
-    private final double width = 32.0;
-    private final double height = 32.0;
+    private final double width;
+    private final double height;
+    // Chefe final: Demônio gigante com muito mais vida e ataques em leque (veja createBoss)
+    private final boolean boss;
 
     // Referência ao ambiente e motor exclusivo de busca heurística desta entidade
     private final TileMap tileMap;
@@ -70,6 +73,20 @@ public class Enemy {
     /** Demônio: tempo parado "carregando" a bola antes de lançá-la (dá tempo de reagir), em segundos. */
     public static final double FIREBALL_CAST_TIME = 0.55;
 
+    // --- Chefe final (Senhor do Fogo) ---
+    /** Chefe: lado do corpo em pixels (um Demônio comum tem 32). */
+    public static final double BOSS_SIZE = 56.0;
+    /** Chefe: pontos de vida (o golpe do Paladino tira {@link Player#MELEE_DAMAGE}). */
+    public static final double BOSS_HEALTH = 500.0;
+    /** Chefe: nome exibido na barra de vida. */
+    public static final String BOSS_NAME = "Senhor do Fogo";
+    /** Chefe: abaixo dessa fração de vida ele entra em fúria (mais rápido e com mais Bolas de Fogo). */
+    public static final double BOSS_ENRAGE_RATIO = 0.5;
+    /** Chefe: alcance máximo para conjurar. */
+    public static final double BOSS_FIREBALL_MAX_RANGE = 420.0;
+    // Ponto de mira: metade da largura do Paladino (o alvo é sempre o corpo dele, não o do atirador)
+    private static final double TARGET_HALF = 16.0;
+
     // Direção cardeal para a qual o sprite está virado (4 lados) e animação de caminhada
     private Direction facing = Direction.DOWN;
     private double walkTimer = 0.0;
@@ -79,9 +96,12 @@ public class Enemy {
     private double lungeTimer = 0.0;
     private double lungeCooldown = 0.0;
     private double castTimer = 0.0;
+    // Duração total da conjuração em andamento (o chefe conjura em tempos diferentes do Demônio comum)
+    private double castTotal = FIREBALL_CAST_TIME;
     private double fireballCooldown = 1.0;
     private boolean phasing = false;
-    private Fireball pendingFireball = null;
+    // Fila de Bolas de Fogo recém-lançadas (o chefe dispara várias de uma vez, em leque)
+    private final ArrayDeque<Fireball> pendingFireballs = new ArrayDeque<>();
 
     // --- Percepção: o inimigo só persegue quando o Paladino chega perto (ou quando é ferido) ---
     // Ponto de origem (para onde volta ao perder o Paladino) e alcance de detecção em pixels.
@@ -127,6 +147,28 @@ public class Enemy {
      * @param aggroRange Distância (px) em que passa a perseguir; {@link Double#POSITIVE_INFINITY} = sempre.
      */
     public Enemy(EnemyArchetype archetype, double startX, double startY, TileMap tileMap, double aggroRange) {
+        this(archetype, startX, startY, tileMap, aggroRange, false);
+    }
+
+    /**
+     * Cria o chefe final: um Demônio gigante ({@value #BOSS_SIZE} px) com {@value #BOSS_HEALTH} de vida que dispara
+     * Bolas de Fogo em leque e entra em fúria com metade da vida.
+     *
+     * @param startX     Posição horizontal inicial (canto superior esquerdo) em pixels.
+     * @param startY     Posição vertical inicial (canto superior esquerdo) em pixels.
+     * @param tileMap    Mapa de referência para consultas de colisão e navegação.
+     * @param aggroRange Distância (px) em que passa a perseguir o Paladino.
+     * @return O chefe pronto para entrar em combate.
+     */
+    public static Enemy createBoss(double startX, double startY, TileMap tileMap, double aggroRange) {
+        return new Enemy(EnemyArchetype.DEMON, startX, startY, tileMap, aggroRange, true);
+    }
+
+    private Enemy(EnemyArchetype archetype, double startX, double startY, TileMap tileMap, double aggroRange,
+                  boolean boss) {
+        this.boss = boss;
+        this.width = boss ? BOSS_SIZE : 32.0;
+        this.height = boss ? BOSS_SIZE : 32.0;
         this.archetype = archetype;
         this.x = startX;
         this.y = startY;
@@ -139,7 +181,7 @@ public class Enemy {
         // Pré-carrega o timer no limite de atraso para forçar o cálculo da primeira rota logo no 1º tick
         this.pathCalculationTimer = archetype.getRecalculationDelay();
         // Resistência por arquétipo: o Demônio é o mais robusto, o Morcego o mais frágil
-        this.maxHealth = switch (archetype) {
+        this.maxHealth = boss ? BOSS_HEALTH : switch (archetype) {
             case DEMON -> 90.0;
             case BAT -> 40.0;
             case GHOST -> 50.0;
@@ -174,6 +216,10 @@ public class Enemy {
 
         // Aplica regra tática exclusiva do arquétipo sobre a velocidade base
         double effectiveBaseSpeed = archetype.getBaseSpeed();
+        if (boss) {
+            // O chefe é um pouco mais rápido que um Demônio e fica ainda mais veloz em fúria
+            effectiveBaseSpeed *= isEnraged() ? 1.30 : 1.12;
+        }
         double distToPlayer = Math.hypot((targetX - this.x), (targetY - this.y));
 
         // Percepção: decide se persegue o Paladino ou volta a vigiar o ponto de origem
@@ -220,10 +266,12 @@ public class Enemy {
 
             // Ataque à distância: precisa de cooldown pronto, alcance válido e linha de visão livre de paredes
             if (fireballCooldown <= 0.0
-                    && distToPlayer >= FIREBALL_MIN_RANGE && distToPlayer <= FIREBALL_MAX_RANGE
+                    && distToPlayer >= FIREBALL_MIN_RANGE
+                    && distToPlayer <= (boss ? BOSS_FIREBALL_MAX_RANGE : FIREBALL_MAX_RANGE)
                     && hasLineOfSight(targetX, targetY)) {
-                castTimer = FIREBALL_CAST_TIME;
-                fireballCooldown = FIREBALL_COOLDOWN;
+                castTotal = boss ? (isEnraged() ? 0.45 : 0.65) : FIREBALL_CAST_TIME;
+                castTimer = castTotal;
+                fireballCooldown = boss ? (isEnraged() ? 1.5 : 2.2) : FIREBALL_COOLDOWN;
             }
         } else if (archetype == EnemyArchetype.BAT) {
             lungeCooldown = Math.max(0.0, lungeCooldown - deltaTime);
@@ -320,11 +368,21 @@ public class Enemy {
     private void launchFireball(double targetX, double targetY) {
         double originX = this.x + width / 2.0;
         double originY = this.y + height / 2.0;
-        double dirX = (targetX + width / 2.0) - originX;
-        double dirY = (targetY + height / 2.0) - originY;
-        double len = Math.max(1e-6, Math.hypot(dirX, dirY));
-        // Nasce um pouco à frente do corpo do Demônio, na direção do tiro
-        pendingFireball = new Fireball(originX + dirX / len * 18.0, originY + dirY / len * 18.0, dirX, dirY);
+        double dirX = (targetX + TARGET_HALF) - originX;
+        double dirY = (targetY + TARGET_HALF) - originY;
+        // Demônio comum: 1 bola. Chefe: leque de 3 bolas (5 em fúria), com 0,30 rad entre elas
+        int shots = !boss ? 1 : (isEnraged() ? 5 : 3);
+        double spread = 0.30;
+        double spawnDistance = boss ? width / 2.0 + 4.0 : 18.0;
+        for (int i = 0; i < shots; i++) {
+            double angle = (i - (shots - 1) / 2.0) * spread;
+            double dx = dirX * Math.cos(angle) - dirY * Math.sin(angle);
+            double dy = dirX * Math.sin(angle) + dirY * Math.cos(angle);
+            double len = Math.max(1e-6, Math.hypot(dx, dy));
+            // Nasce um pouco à frente do corpo do Demônio, na direção do tiro
+            pendingFireballs.add(new Fireball(originX + dx / len * spawnDistance,
+                    originY + dy / len * spawnDistance, dx, dy));
+        }
     }
 
     /**
@@ -334,8 +392,8 @@ public class Enemy {
     private boolean hasLineOfSight(double targetX, double targetY) {
         double ox = this.x + width / 2.0;
         double oy = this.y + height / 2.0;
-        double tx = targetX + width / 2.0;
-        double ty = targetY + height / 2.0;
+        double tx = targetX + TARGET_HALF;
+        double ty = targetY + TARGET_HALF;
         double dist = Math.hypot(tx - ox, ty - oy);
         int steps = (int) Math.ceil(dist / 8.0);
         for (int i = 1; i < steps; i++) {
@@ -355,9 +413,7 @@ public class Enemy {
      * @return O projétil criado neste quadro ou {@code null}.
      */
     public Fireball pollFireball() {
-        Fireball shot = pendingFireball;
-        pendingFireball = null;
-        return shot;
+        return pendingFireballs.poll();
     }
 
     /**
@@ -461,7 +517,7 @@ public class Enemy {
         this.pathCalculationTimer = archetype.getRecalculationDelay();
         this.castTimer = 0.0;
         this.lungeTimer = 0.0;
-        this.pendingFireball = null;
+        this.pendingFireballs.clear();
     }
 
     // --- Getters de Renderização e Métricas ---
@@ -641,7 +697,17 @@ public class Enemy {
 
     /** @return Progresso da conjuração do Demônio de 0 a 1, ou -1 se ele não está conjurando. */
     public double getCastProgress() {
-        return castTimer > 0.0 ? 1.0 - castTimer / FIREBALL_CAST_TIME : -1.0;
+        return castTimer > 0.0 ? 1.0 - castTimer / castTotal : -1.0;
+    }
+
+    /** @return {@code true} se este inimigo é o chefe final. */
+    public boolean isBoss() {
+        return boss;
+    }
+
+    /** @return {@code true} se é o chefe e a vida caiu abaixo de {@link #BOSS_ENRAGE_RATIO} (fase de fúria). */
+    public boolean isEnraged() {
+        return boss && health <= maxHealth * BOSS_ENRAGE_RATIO;
     }
 
     /** @return {@code true} se o inimigo está em alerta (perseguindo o Paladino). */

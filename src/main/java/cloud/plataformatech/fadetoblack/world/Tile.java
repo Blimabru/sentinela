@@ -100,8 +100,8 @@ public class Tile {
         if (!current.isWalkable()) return 1;
         if (current == TerrainType.MUD) return 2;
         if (current == TerrainType.TAR) return 3;
-        if (current == TerrainType.ICE) return 4;
-        if (current == TerrainType.DEEP_SNOW) return 5;
+        if (current == TerrainType.OBSIDIAN) return 4;
+        if (current == TerrainType.ASH) return 5;
         if (current == TerrainType.PORTAL) return 6;
         return 0;
     }

@@ -11,10 +11,10 @@ import java.util.List;
  *
  * <p>Cada bioma define seu próprio tamanho em {@link MapType} (células de {@value #TILE_SIZE} px). Mapas de
  * {@code 20 x 15} cabem exatamente na tela ({@code 800 x 600} pixels lógicos em {@code GameApplication});
- * mapas maiores, como a Masmorra ({@code 40 x 30}), rolam com a câmera do {@link GameWorld}.
+ * mapas maiores, como a Masmorra, a Floresta e as Terras do Fogo ({@code 40 x 30}), rolam com a câmera do {@link GameWorld}.
  * Constrói a topografia estratégica de cada bioma para
  * evidenciar decisões de custo no algoritmo A* (desvios de piche, travessias por pontes alternadas
- * e escolhas entre gelo veloz vs. neve densa) e sincroniza obstáculos móveis e portais.</p>
+ * e escolhas entre obsidiana veloz vs. cinzas densas) e sincroniza obstáculos móveis e portais.</p>
  */
 public class TileMap {
 
@@ -63,7 +63,7 @@ public class TileMap {
 
         switch (mapType) {
             case FOREST -> buildForestMap();
-            case SNOW -> buildSnowMap();
+            case LAVA -> buildLavaMap();
             case DUNGEON -> buildDungeonMap();
         }
 
@@ -106,7 +106,7 @@ public class TileMap {
      * <pre>
      *   A (início, portal Floresta)  B (piche)            C (piche)
      *   W (piche)                    G (salão central)    E (lama)
-     *   D (piche)                    F (pântano de lama)  H (piche, portal Pico Nevado)
+     *   D (piche)                    F (pântano de lama)  H (piche, portal Terras do Fogo)
      * </pre>
      *
      * Cada sala se liga às vizinhas (horizontal e verticalmente) por corredores de 2 tiles, alguns
@@ -189,9 +189,9 @@ public class TileMap {
         dynamicObstacles.add(new DynamicObstacle("door_dungeon_swamp",
                 DynamicObstacle.ObstacleType.SLIDING_DOOR, 26, 25, 1, 2, true, 4.5, 3.5));
 
-        // Portais em cantos opostos do nível: Floresta (sala inicial) e Pico Nevado (sala sudeste)
-        portals.add(new Portal(1, 1, MapType.FOREST, 2, 7, "Floresta Corrompida", Color.web("#2d6a4f")));
-        portals.add(new Portal(cols - 2, rows - 2, MapType.SNOW, 3, 7, "Pico Nevado", Color.web("#48cae4")));
+        // Portais em cantos opostos do nível: Floresta (sala inicial) e Terras do Fogo (sala sudeste)
+        portals.add(new Portal(1, 1, MapType.FOREST, cols - 4, 3, "Floresta Corrompida", Color.web("#2d6a4f")));
+        portals.add(new Portal(cols - 2, rows - 2, MapType.LAVA, 4, 5, "Terras do Fogo", Color.web("#ff6b2c")));
 
         map[1][1] = new Tile(1, 1, TerrainType.PORTAL);
         map[cols - 2][rows - 2] = new Tile(cols - 2, rows - 2, TerrainType.PORTAL);
@@ -209,144 +209,167 @@ public class TileMap {
     }
 
     // ==========================================================================
-    // 2. CONSTRUTOR DO MAPA: FLORESTA CORROMPIDA
+    // 2. CONSTRUTOR DO MAPA: FLORESTA CORROMPIDA (40 x 30 tiles, primeiro bioma)
     // ==========================================================================
     /**
-     * Monta a Floresta Corrompida: um rio intransponível na coluna 10 corta o mapa de norte a sul,
-     * tornando as duas pontes levadiças alternadas as únicas travessias possíveis e demonstrando
-     * replanejamento completo de rota do A* entre os extremos norte e sul do rio.
+     * Monta a Floresta Corrompida, o primeiro bioma. O Paladino começa no acampamento cercado por paliçada
+     * (sudoeste) e segue para o portal da Masmorra, no extremo nordeste:
+     *
+     * <ul>
+     *   <li>um rio intransponível na coluna 20 divide o mapa em margem oeste e margem leste; as três pontes
+     *       levadiças (norte, meio e sul) abrem e fecham em fases diferentes;</li>
+     *   <li>um afluente na linha 15 separa a margem leste em nordeste e sudeste, com uma ponte própria;</li>
+     *   <li>bosques sólidos, lamaçais (custo 2) e poças de piche (custo 4) forçam desvios de rota.</li>
+     * </ul>
      */
     private void buildForestMap() {
         for (int c = 0; c < cols; c++) {
             for (int r = 0; r < rows; r++) {
-                if (isBorder(c, r)) {
-                    map[c][r] = new Tile(c, r, TerrainType.WALL);
-                } else {
-                    map[c][r] = new Tile(c, r, TerrainType.GRASS);
-                }
+                map[c][r] = new Tile(c, r, isBorder(c, r) ? TerrainType.WALL : TerrainType.GRASS);
             }
         }
 
-        // Barreira fluvial vertical dividindo o mapa em duas margens na coluna 10
-        for (int r = 1; r < rows - 1; r++) {
-            map[10][r] = new Tile(10, r, TerrainType.WATER);
+        // Rio principal (coluna 20) e afluente leste (linha 15)
+        fillRect(20, 1, 20, rows - 2, TerrainType.WATER);
+        fillRect(21, 15, cols - 2, 15, TerrainType.WATER);
+
+        // Bosques de vegetação sólida: {colunaIni, linhaIni, colunaFim, linhaFim}
+        int[][] trees = {
+                {4, 3, 5, 4}, {12, 2, 13, 3}, {14, 5, 15, 6}, {16, 8, 17, 9}, {3, 13, 4, 14}, {14, 13, 15, 14},
+                {8, 16, 9, 17}, {16, 22, 17, 23}, {11, 26, 12, 27},
+                {24, 3, 25, 5}, {33, 2, 34, 4}, {28, 9, 29, 10}, {36, 10, 37, 12}, {22, 11, 23, 12},
+                {24, 18, 25, 20}, {33, 20, 35, 22}, {28, 25, 29, 27}, {36, 25, 37, 27}
+        };
+        for (int[] t : trees) {
+            fillRect(t[0], t[1], t[2], t[3], TerrainType.WALL);
         }
 
-        // Aglomerados naturais de vegetação sólida e paliçada oeste
-        map[4][3] = new Tile(4, 3, TerrainType.WALL);
-        map[4][4] = new Tile(4, 4, TerrainType.WALL);
-        map[5][3] = new Tile(5, 3, TerrainType.WALL);
+        // Acampamento inicial (sudoeste): paliçada a leste com porta deslizante e abertura ao norte
+        fillRect(8, 19, 8, 28, TerrainType.WALL);
+        fillRect(1, 19, 7, 19, TerrainType.WALL);
+        fillRect(3, 19, 4, 19, TerrainType.GRASS);
 
-        map[15][9] = new Tile(15, 9, TerrainType.WALL);
-        map[15][10] = new Tile(15, 10, TerrainType.WALL);
-        map[16][10] = new Tile(16, 10, TerrainType.WALL);
+        // Lamaçais (custo 2)
+        fillRect(3, 6, 8, 9, TerrainType.MUD);
+        fillRect(11, 10, 15, 12, TerrainType.MUD);
+        fillRect(24, 7, 27, 10, TerrainType.MUD);
+        fillRect(22, 23, 27, 27, TerrainType.MUD);
 
-        for (int r = 7; r <= 10; r++) map[5][r] = new Tile(5, r, TerrainType.WALL);
-        // Passagem estreita na paliçada controlada por barricada deslizante
-        map[5][8] = new Tile(5, 8, TerrainType.GRASS);
+        // Poças tóxicas de piche (custo 4)
+        fillRect(10, 18, 13, 21, TerrainType.TAR);
+        fillRect(33, 6, 36, 8, TerrainType.TAR);
+        fillRect(30, 3, 32, 5, TerrainType.TAR);
 
-        // Zonas alagadiças de lamaçal (custo 2) nos dois lados da clareira
-        for (int c = 2; c <= 4; c++) {
-            for (int r = 10; r <= 13; r++) {
-                map[c][r] = new Tile(c, r, TerrainType.MUD);
-            }
-        }
-        for (int c = 12; c <= 15; c++) {
-            for (int r = 2; r <= 5; r++) {
-                map[c][r] = new Tile(c, r, TerrainType.MUD);
-            }
-        }
-
-        // Poças tóxicas de piche (custo 4) na margem sudeste
-        for (int c = 14; c <= 17; c++) {
-            for (int r = 11; r <= 13; r++) {
-                map[c][r] = new Tile(c, r, TerrainType.TAR);
-            }
-        }
-
-        // Pontes levadiças em fase complementar sobre o rio (quando uma fecha, a outra tende a abrir)
+        // Pontes levadiças em fases diferentes (norte aberta, meio fechada, sul aberta, leste fechada)
         dynamicObstacles.add(new DynamicObstacle("bridge_north",
-                DynamicObstacle.ObstacleType.DRAWBRIDGE, 10, 4, 1, 2, true, 5.0, 3.5));
-
+                DynamicObstacle.ObstacleType.DRAWBRIDGE, 20, 4, 1, 2, true, 5.0, 3.5));
+        dynamicObstacles.add(new DynamicObstacle("bridge_mid",
+                DynamicObstacle.ObstacleType.DRAWBRIDGE, 20, 13, 1, 2, false, 4.5, 4.0));
         dynamicObstacles.add(new DynamicObstacle("bridge_south",
-                DynamicObstacle.ObstacleType.DRAWBRIDGE, 10, 10, 1, 2, false, 4.5, 4.0));
+                DynamicObstacle.ObstacleType.DRAWBRIDGE, 20, 24, 1, 2, true, 3.5, 4.0));
+        dynamicObstacles.add(new DynamicObstacle("bridge_east",
+                DynamicObstacle.ObstacleType.DRAWBRIDGE, 30, 15, 2, 1, false, 4.0, 3.5));
 
-        // Porta deslizante na paliçada ocidental
+        // Porta deslizante na paliçada do acampamento
         dynamicObstacles.add(new DynamicObstacle("gate_forest_wood",
-                DynamicObstacle.ObstacleType.SLIDING_DOOR, 5, 8, 1, 1, false, 3.5, 3.5));
+                DynamicObstacle.ObstacleType.SLIDING_DOOR, 8, 24, 1, 1, false, 3.5, 3.5));
 
-        // Portais de retorno à Masmorra ou avanço para o Pico Nevado
-        portals.add(new Portal(1, 13, MapType.DUNGEON, 4, 4, "Masmorra Sombria", Color.web("#800e13")));
-        portals.add(new Portal(18, 1, MapType.SNOW, 3, 7, "Pico Nevado", Color.web("#48cae4")));
-
-        map[1][13] = new Tile(1, 13, TerrainType.PORTAL);
-        map[18][1] = new Tile(18, 1, TerrainType.PORTAL);
+        // Portal para a Masmorra Sombria no extremo nordeste
+        portals.add(new Portal(cols - 2, 1, MapType.DUNGEON, 4, 4, "Masmorra Sombria", Color.web("#800e13")));
+        map[cols - 2][1] = new Tile(cols - 2, 1, TerrainType.PORTAL);
     }
 
     // ==========================================================================
-    // 3. CONSTRUTOR DO MAPA: PICO NEVADO
+    // 3. CONSTRUTOR DO MAPA: TERRAS DO FOGO (40 x 30 tiles, terceiro bioma)
     // ==========================================================================
     /**
-     * Monta o Pico Nevado: explora o contraste físico entre pistas de gelo escorregadio (+35% com inércia),
-     * bancos de neve profunda (custo 3, -65%) e um abismo glacial transponível apenas por ponte central.
+     * Monta as Terras do Fogo, o terceiro bioma. O Paladino chega pelo portal da Masmorra (noroeste) e segue
+     * até o portal de retorno à Floresta, no extremo sudeste:
+     *
+     * <ul>
+     *   <li>um rio de lava horizontal (linhas 14 e 15) divide a área em metade norte e metade sul; as três
+     *       pontes levadiças (oeste, meio e leste) abrem e fecham em fases diferentes;</li>
+     *   <li>na metade norte, um paredão de basalto (coluna 22) separa os dois setores, com uma porta deslizante
+     *       e uma passagem livre; na metade sul, outro paredão (coluna 14) isola a câmara sudoeste;</li>
+     *   <li>um riacho de lava vertical (coluna 27) protege a câmara do portal, com duas pontes;</li>
+     *   <li>placas de obsidiana polida (+35% e inércia), campos de cinzas (custo 3, -65%) e poças de lava
+     *       forçam escolhas de rota diferentes para Demônio, Morcego e Espírito.</li>
+     * </ul>
      */
-    private void buildSnowMap() {
+    private void buildLavaMap() {
         for (int c = 0; c < cols; c++) {
             for (int r = 0; r < rows; r++) {
-                if (isBorder(c, r)) {
-                    map[c][r] = new Tile(c, r, TerrainType.WALL);
-                } else {
-                    map[c][r] = new Tile(c, r, TerrainType.SNOW_FLOOR);
-                }
+                map[c][r] = new Tile(c, r, isBorder(c, r) ? TerrainType.WALL : TerrainType.BASALT_FLOOR);
             }
         }
 
-        // Fenda glacial central (coluna 10) criando gargalo estratégico no platô
-        for (int r = 4; r <= 10; r++) {
-            map[10][r] = new Tile(10, r, TerrainType.ABYSS);
+        // Rio de lava principal: atravessa a área de ponta a ponta (linhas 14 e 15)
+        fillRect(1, 14, cols - 2, 15, TerrainType.LAVA);
+
+        // Paredões de basalto: dividem os setores norte e sul
+        fillRect(22, 1, 22, 13, TerrainType.WALL);
+        fillRect(22, 4, 22, 5, TerrainType.BASALT_FLOOR);      // passagem com porta deslizante
+        fillRect(22, 10, 22, 11, TerrainType.BASALT_FLOOR);    // passagem livre
+        fillRect(14, 16, 14, rows - 2, TerrainType.WALL);
+        fillRect(14, 21, 14, 22, TerrainType.BASALT_FLOOR);    // passagem com porta deslizante
+
+        // Riacho de lava vertical na metade sul (coluna 27), isolando a câmara do portal
+        fillRect(27, 16, 27, rows - 2, TerrainType.LAVA);
+
+        // Poças de lava (obstáculos intransponíveis, sem ponte)
+        fillRect(8, 2, 13, 3, TerrainType.LAVA);       // norte-oeste
+        fillRect(27, 3, 33, 6, TerrainType.LAVA);      // norte-leste
+        fillRect(4, 22, 9, 25, TerrainType.LAVA);      // câmara sudoeste
+        fillRect(31, 18, 36, 21, TerrainType.LAVA);    // câmara do portal
+
+        // Formações de basalto sólido (cobertura contra Bolas de Fogo): {colunaIni, linhaIni, colunaFim, linhaFim}
+        int[][] rocks = {
+                {6, 11, 7, 12}, {16, 2, 17, 3}, {18, 11, 19, 12}, {25, 11, 26, 12}, {30, 9, 31, 10},
+                {37, 3, 37, 6}, {9, 18, 10, 19}, {18, 23, 19, 24}, {23, 18, 24, 19}, {34, 22, 35, 23}, {30, 28, 32, 28}
+        };
+        for (int[] rock : rocks) {
+            fillRect(rock[0], rock[1], rock[2], rock[3], TerrainType.WALL);
         }
 
-        // Formações rochosas e geleiras sólidas
-        for (int c = 3; c <= 7; c++) map[c][3] = new Tile(c, 3, TerrainType.WALL);
-        for (int c = 13; c <= 17; c++) map[c][11] = new Tile(c, 11, TerrainType.WALL);
+        // Obsidiana polida (+35% e inércia): pistas de deslizamento
+        fillRect(4, 8, 12, 10, TerrainType.OBSIDIAN);
+        fillRect(24, 8, 32, 8, TerrainType.OBSIDIAN);
+        fillRect(16, 25, 25, 27, TerrainType.OBSIDIAN);
+        fillRect(29, 24, 37, 25, TerrainType.OBSIDIAN);
 
-        // Corredores de gelo polido (custo 1, +35% velocidade, ativa inércia no Player)
-        for (int c = 4; c <= 8; c++) {
-            for (int r = 6; r <= 8; r++) {
-                map[c][r] = new Tile(c, r, TerrainType.ICE);
-            }
-        }
-        for (int c = 12; c <= 16; c++) {
-            for (int r = 6; r <= 8; r++) {
-                map[c][r] = new Tile(c, r, TerrainType.ICE);
-            }
-        }
+        // Cinzas vulcânicas (custo 3): exigem desvio estratégico pelos agentes terrestres
+        fillRect(14, 6, 19, 9, TerrainType.ASH);
+        fillRect(34, 8, 37, 12, TerrainType.ASH);
+        fillRect(16, 18, 21, 22, TerrainType.ASH);
+        fillRect(2, 17, 6, 19, TerrainType.ASH);
+        fillRect(29, 26, 33, 27, TerrainType.ASH);
 
-        // Acúmulos de neve densa (custo 3): exigem desvio estratégico pelos agentes terrestres
-        for (int c = 2; c <= 5; c++) {
-            for (int r = 10; r <= 13; r++) {
-                map[c][r] = new Tile(c, r, TerrainType.DEEP_SNOW);
-            }
-        }
-        for (int c = 14; c <= 18; c++) {
-            for (int r = 2; r <= 4; r++) {
-                map[c][r] = new Tile(c, r, TerrainType.DEEP_SNOW);
-            }
-        }
+        // Pontes levadiças sobre o rio principal, em fases diferentes (oeste aberta, meio fechada, leste aberta)
+        dynamicObstacles.add(new DynamicObstacle("bridge_lava_west",
+                DynamicObstacle.ObstacleType.DRAWBRIDGE, 6, 14, 2, 2, true, 5.0, 3.5));
+        dynamicObstacles.add(new DynamicObstacle("bridge_lava_mid",
+                DynamicObstacle.ObstacleType.DRAWBRIDGE, 19, 14, 2, 2, false, 4.5, 4.0));
+        dynamicObstacles.add(new DynamicObstacle("bridge_lava_east",
+                DynamicObstacle.ObstacleType.DRAWBRIDGE, 24, 14, 2, 2, true, 3.5, 4.0));
 
-        // Passadiço retrátil central sobre o abismo e portão cristalino na rota norte
-        dynamicObstacles.add(new DynamicObstacle("bridge_ice_abyss",
-                DynamicObstacle.ObstacleType.DRAWBRIDGE, 10, 7, 1, 1, true, 4.0, 3.5));
+        // Pontes sobre o riacho vertical que guarda a câmara do portal
+        dynamicObstacles.add(new DynamicObstacle("bridge_lava_stream_north",
+                DynamicObstacle.ObstacleType.DRAWBRIDGE, 27, 17, 1, 2, false, 4.0, 3.5));
+        dynamicObstacles.add(new DynamicObstacle("bridge_lava_stream_south",
+                DynamicObstacle.ObstacleType.DRAWBRIDGE, 27, 22, 1, 2, true, 4.5, 3.5));
 
-        dynamicObstacles.add(new DynamicObstacle("gate_crystal_west",
-                DynamicObstacle.ObstacleType.GATE, 5, 3, 1, 1, false, 3.5, 4.0));
+        // Portas deslizantes nos paredões de basalto
+        dynamicObstacles.add(new DynamicObstacle("door_lava_north",
+                DynamicObstacle.ObstacleType.SLIDING_DOOR, 22, 4, 1, 2, false, 4.0, 3.5));
+        dynamicObstacles.add(new DynamicObstacle("door_lava_vault",
+                DynamicObstacle.ObstacleType.SLIDING_DOOR, 14, 21, 1, 2, true, 3.5, 4.0));
 
-        // Portais interligando de volta à Floresta Corrompida e à Masmorra Sombria
-        portals.add(new Portal(1, 1, MapType.FOREST, 2, 7, "Floresta Corrompida", Color.web("#2d6a4f")));
-        portals.add(new Portal(18, 13, MapType.DUNGEON, 4, 4, "Masmorra Sombria", Color.web("#800e13")));
+        // Portais: Masmorra Sombria (noroeste, junto à chegada) e Floresta Corrompida (extremo sudeste)
+        portals.add(new Portal(1, 1, MapType.DUNGEON, 36, 27, "Masmorra Sombria", Color.web("#800e13")));
+        portals.add(new Portal(cols - 2, rows - 2, MapType.FOREST, 4, 25, "Floresta Corrompida", Color.web("#2d6a4f")));
 
         map[1][1] = new Tile(1, 1, TerrainType.PORTAL);
-        map[18][13] = new Tile(18, 13, TerrainType.PORTAL);
+        map[cols - 2][rows - 2] = new Tile(cols - 2, rows - 2, TerrainType.PORTAL);
     }
 
     /**

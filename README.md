@@ -36,9 +36,9 @@ O rio divide a topologia do mapa. A ponte levadiça norte está abaixada (*ABERT
 
 ---
 
-### 3. Pico Nevado — Superfícies Glaciais de Gelo, Neve Densa e Abismos
-Neste bioma, o jogador experimenta a física de baixa tração sobre placas de gelo translúcidas (*deslizamento inercial a 135% de velocidade*), contrastando com a neve profunda que impõe 65% de penalidade motora.
-![Pico Nevado - Placas de Gelo e Neve Densa](docs/screenshots/3_pico_nevado_gelo.png)
+### 3. Terras do Fogo — Rios de Lava, Obsidiana Polida e Cinzas Densas
+Mapa de 40 x 30 tiles (como a Masmorra e a Floresta). O jogador experimenta a física de baixa tração sobre placas de obsidiana polida (*deslizamento inercial a 135% de velocidade*), contrastando com os campos de cinzas que impõem 65% de penalidade motora. Um rio de lava atravessa a área e só pode ser cruzado por pontes levadiças alternadas. No canto sudeste, junto ao portal de saída, o **Senhor do Fogo** (chefe final) dispara leques de Bolas de Fogo e fica ainda mais perigoso quando metade da vida acaba; derrotá-lo leva à tela de vitória.
+![Terras do Fogo - Obsidiana, Cinzas e Rios de Lava](docs/screenshots/3_terras_do_fogo.png)
 
 ---
 
@@ -218,15 +218,15 @@ $$\text{Velocidade Efetiva} = \text{Velocidade Base} \times \mu_{terreno}$$
 
 | Terreno | Identificador | Custo $G$ no $A^*$ | Multiplicador $\mu$ | Efeito Físico e Comportamental |
 | :--- | :---: | :---: | :---: | :--- |
-| **Pedra / Grama / Neve** | `STONE_FLOOR` / `GRASS` / `SNOW_FLOOR` | **1** | $1.00\times$ (100%) | Atrito nominal. Deslocamento sem restrições. |
+| **Pedra / Grama / Basalto** | `STONE_FLOOR` / `GRASS` / `BASALT_FLOOR` | **1** | $1.00\times$ (100%) | Atrito nominal. Deslocamento sem restrições. |
 | **Lamaçal Denso** | `MUD` | **2** | $0.50\times$ (50%) | Redução moderada de velocidade por viscosidade de solo. |
 | **Piche Viscoso** | `TAR` | **4** | $0.25\times$ (25%) | Atolamento extremo. Velocidade cai para um quarto da base. |
-| **Neve Profunda** | `DEEP_SNOW` | **3** | $0.35\times$ (35%) | Resistência mecânica densa, induzindo os inimigos a buscar desvios. |
-| **Gelo Escorregadio** | `ICE` | **1** | $1.35\times$ (135%) | Superfície lisa sem atrito com física inercial de derrapagem. |
-| **Muralhas / Água / Abismo** | `WALL` / `WATER` / `ABYSS` | $\infty$ | $0.00\times$ (Bloqueado) | Barreira sólida intransponível (`walkable = false`). |
+| **Cinzas Vulcânicas** | `ASH` | **3** | $0.35\times$ (35%) | Resistência mecânica densa, induzindo os inimigos a buscar desvios. |
+| **Obsidiana Polida** | `OBSIDIAN` | **1** | $1.35\times$ (135%) | Superfície lisa sem atrito com física inercial de derrapagem. |
+| **Muralhas / Água / Lava** | `WALL` / `WATER` / `LAVA` | $\infty$ | $0.00\times$ (Bloqueado) | Barreira sólida intransponível (`walkable = false`). |
 
-### Modelagem Física Inercial no Gelo
-Ao caminhar sobre o `ICE`, o Paladino deixa de ter aceleração instantânea e passa a obedecer a equações de **conservação de momento e decaimento inercial**:
+### Modelagem Física Inercial na Obsidiana
+Ao caminhar sobre a `OBSIDIAN`, o Paladino deixa de ter aceleração instantânea e passa a obedecer a equações de **conservação de momento e decaimento inercial**:
 
 $$\mathbf{v}_{t + \Delta t} = (\mathbf{v}_t + \mathbf{a}_{input} \cdot \Delta t) \cdot \mu_{atrito}^{\Delta t \cdot 60}$$
 
@@ -275,11 +275,11 @@ O jogo conecta três biomas geograficamente e esteticamente distintos em um anel
 flowchart LR
     Dungeon["🏰 Masmorra Sombria\n• Corredores góticos\n• Poças de piche\n• Portões de aço"]
     Forest["🌲 Floresta Corrompida\n• Pântanos e lamaçais\n• Rio caudaloso\n• Pontes levadiças"]
-    Snow["❄️ Pico Nevado\n• Placas de gelo inercial\n• Montes de neve profunda\n• Abismos boreais"]
+    Lava["🌋 Terras do Fogo\n• Obsidiana inercial\n• Campos de cinzas densas\n• Rios de lava"]
 
     Dungeon <-->|Portal Esmeralda / Carmesim| Forest
-    Forest <-->|Portal Glacial / Esmeralda| Snow
-    Snow <-->|Portal Carmesim / Glacial| Dungeon
+    Forest <-->|Portal Esmeralda / Laranja| Lava
+    Lava <-->|Portal Carmesim / Laranja| Dungeon
 ```
 
 - **Mecânica de Transição Segura:** Ao pisar sobre o tile de um `Portal`, a coordenada central do jogador é comparada com a área de tolerância do vórtice. O mapa de destino é instanciado e os agentes de IA são posicionados em nós estratégicos do novo bioma, ativando um *cooldown* de $1.5\text{s}$ para evitar oscilações instantâneas entre mundos.

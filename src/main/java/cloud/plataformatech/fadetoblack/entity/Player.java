@@ -10,8 +10,8 @@ import javafx.scene.input.KeyCode;
 /**
  * Entidade controlada diretamente pelo usuário (O Paladino).
  *
- * <p>Implementa física locomotora sensível à natureza do solo (atrito viscoso em lama/piche/neve,
- * conservação inercial exponencial em gelo escorregadio), resolução de colisão por eixos
+ * <p>Implementa física locomotora sensível à natureza do solo (atrito viscoso em lama/piche/cinzas,
+ * conservação inercial exponencial em obsidiana polida), resolução de colisão por eixos
  * desacoplados (AABB com deslizamento em paredes), controle de histerese para portais e exposição
  * de métricas ao painel de telemetria sobre a cabeça.</p>
  */
@@ -25,7 +25,7 @@ public class Player {
     // Velocidade nominal padrão em pixels por segundo sobre piso neutro
     private final double baseSpeed = 200.0;
 
-    // Vetor de velocidade instantânea utilizado tanto em resposta direta quanto na inércia sobre gelo
+    // Vetor de velocidade instantânea utilizado tanto em resposta direta quanto na inércia sobre obsidiana
     private double velocityX = 0.0;
     private double velocityY = 0.0;
 
@@ -119,7 +119,7 @@ public class Player {
         this.currentTerrainCost = currentTile.getMovementCost();
 
         double speedMultiplier = currentTile.getSpeedMultiplier();
-        // Trava o mínimo em 1.0 no cálculo de lentidão para não exibir percentuais negativos sobre o gelo (+35%)
+        // Trava o mínimo em 1.0 no cálculo de lentidão para não exibir percentuais negativos sobre a obsidiana (+35%)
         this.currentSlowPercent = (1.0 - Math.min(1.0, speedMultiplier)) * 100.0;
 
         // Traduz o efeito mecânico do solo em etiqueta diagnóstica para o usuário
@@ -127,9 +127,9 @@ public class Player {
             this.statusEffect = "LENTIDÃO (-50%)";
         } else if (terrainType == TerrainType.TAR) {
             this.statusEffect = "ATOLADO (-75%)";
-        } else if (terrainType == TerrainType.DEEP_SNOW) {
-            this.statusEffect = "NEVE DENSA (-65%)";
-        } else if (terrainType == TerrainType.ICE) {
+        } else if (terrainType == TerrainType.ASH) {
+            this.statusEffect = "CINZAS DENSAS (-65%)";
+        } else if (terrainType == TerrainType.OBSIDIAN) {
             this.statusEffect = "DESLIZANDO (+35%)";
         } else {
             this.statusEffect = "NORMAL";
@@ -154,8 +154,8 @@ public class Player {
             inputY /= len;
         }
 
-        // --- Modelo Físico Dual: Inércia Contínua (Gelo) vs. Resposta Imediata (Demais Solos) ---
-        if (terrainType == TerrainType.ICE) {
+        // --- Modelo Físico Dual: Inércia Contínua (Obsidiana) vs. Resposta Imediata (Demais Solos) ---
+        if (terrainType == TerrainType.OBSIDIAN) {
             // Integra aceleração gradual e aplica amortecimento exponencial independente de FPS
             // (normalizado para base 60 Hz) de modo que o jogador deslize após soltar as teclas
             double iceFriction = 0.94;
@@ -167,7 +167,7 @@ public class Player {
             velocityX *= Math.pow(iceFriction, deltaTime * 60.0);
             velocityY *= Math.pow(iceFriction, deltaTime * 60.0);
 
-            // Saturação circular de velocidade: limita a magnitude vetorial ao teto máximo do gelo
+            // Saturação circular de velocidade: limita a magnitude vetorial ao teto máximo da obsidiana
             double currentLen = Math.hypot(velocityX, velocityY);
             if (currentLen > targetSpeed) {
                 velocityX = (velocityX / currentLen) * targetSpeed;

@@ -1,6 +1,5 @@
 package cloud.plataformatech.fadetoblack.rendering;
 
-import cloud.plataformatech.fadetoblack.ai.Node;
 import cloud.plataformatech.fadetoblack.app.GameApplication;
 import cloud.plataformatech.fadetoblack.entity.Direction;
 import cloud.plataformatech.fadetoblack.entity.Enemy;
@@ -21,7 +20,6 @@ import javafx.scene.paint.CycleMethod;
 import javafx.scene.paint.LinearGradient;
 import javafx.scene.paint.RadialGradient;
 import javafx.scene.paint.Stop;
-import javafx.scene.shape.StrokeLineCap;
 import javafx.scene.text.Font;
 import javafx.scene.text.FontWeight;
 import javafx.scene.text.Text;
@@ -118,10 +116,7 @@ public class Renderer {
         // 3. Camada estrutural móvel: portões, portas e pontes levadiças + badges de contagem regressiva
         drawDynamicObstacles(world.getTileMap().getDynamicObstacles());
 
-        // 4. Camada analítica de IA: caminhos A* desenhados abaixo das entidades para não ocultar sprites
-        drawAStarPaths(world.getEnemies());
-
-        // 5. Camada de agentes físicos: protagonista seguido pelos três arquétipos inimigos
+        // 4. Camada de agentes físicos: protagonista seguido pelos três arquétipos inimigos
         drawPlayer(world.getPlayer());
         for (Enemy enemy : world.getEnemies()) {
             drawEnemy(enemy);
@@ -130,16 +125,10 @@ public class Renderer {
 
         combatEffects.render(gc, world, deltaTime);
 
-        // 6. Camada diagnóstica local: painéis overhead desenhados acima dos personagens para leitura legível
-        drawPlayerOverheadHUD(world.getPlayer());
-        for (Enemy enemy : world.getEnemies()) {
-            drawEnemyOverheadHUD(enemy);
-        }
-
         // Volta ao espaço de tela (sem câmera) para a interface fixa
         gc.translate(viewX, viewY);
 
-        // 7. Camada de interface global: vida, fé, bioma, telemetria e notificações
+        // 5. Camada de interface global: vida, fé, bioma, telemetria e notificações
         gameHud.render(gc, world, deltaTime, hudDetailLevel == 0);
     }
 
@@ -311,7 +300,7 @@ public class Renderer {
         gc.setFill(Color.web("#d1a85b"));
         gc.fillPolygon(new double[]{72, 76, 80, 76}, new double[]{518, 514, 518, 522}, 4);
         gc.setFill(Color.web("#a1a1aa"));
-        gc.fillText("MASMORRA  /  FLORESTA  /  PICO NEVADO", 88, 522);
+        gc.fillText("FLORESTA  /  MASMORRA  /  TERRAS DO FOGO", 88, 522);
 
         gc.setTextAlign(TextAlignment.CENTER);
         gc.setFill(Color.web("#f0d7a0"));
@@ -363,6 +352,72 @@ public class Renderer {
         drawMenuDivider(panelX + 38, 268, panelX + panelWidth - 38);
 
         String[] options = {"Tentar novamente", "Sair"};
+        for (int i = 0; i < options.length; i++) {
+            drawMenuButton(MenuLayout.GAME_OVER.x(),
+                    MenuLayout.GAME_OVER.firstBaseline() + i * MenuLayout.GAME_OVER.step(),
+                    MenuLayout.GAME_OVER.width(), MenuLayout.GAME_OVER.height(),
+                    options[i], i == selectedIndex);
+        }
+
+        gc.setTextAlign(TextAlignment.CENTER);
+        gc.setFill(Color.web("#a1a1aa"));
+        gc.setFont(Font.font("SansSerif", FontWeight.NORMAL, 12));
+        gc.fillText("[↑/↓] Navegar   •   [Enter] Selecionar   •   ou use o mouse", 400, 440);
+
+        gc.setGlobalAlpha(1.0);
+    }
+
+    /**
+     * Tela de vitória desenhada sobre o último quadro do jogo, depois que o chefe final cai: o cenário escurece
+     * em dourado e, depois de um instante, surge o painel com "Jogar novamente" e "Sair".
+     *
+     * @param selectedIndex Opção destacada (0 = Jogar novamente, 1 = Sair).
+     * @param elapsed       Segundos desde a queda do chefe (controla o fade-in).
+     */
+    public void drawVictory(int selectedIndex, double elapsed) {
+        applyLogicalTransform();
+
+        // Véu dourado-escuro cada vez mais denso sobre o cenário congelado
+        double veil = Math.min(0.88, elapsed * 1.1);
+        gc.setFill(Color.rgb(18, 12, 0, veil));
+        gc.fillRect(0, 0, GameApplication.WIDTH, GameApplication.HEIGHT);
+
+        double fade = Math.max(0.0, Math.min(1.0, (elapsed - 0.5) * 2.5));
+        if (fade <= 0.0) {
+            return;
+        }
+        gc.setGlobalAlpha(fade);
+
+        // Raios de luz saindo do painel, girando devagar
+        double rot = elapsed * 0.25;
+        gc.setFill(Color.web("#ffd166", 0.07));
+        for (int i = 0; i < 12; i++) {
+            double a1 = rot + i * Math.PI / 6.0;
+            double a2 = a1 + Math.PI / 18.0;
+            gc.fillPolygon(new double[]{400, 400 + Math.cos(a1) * 700, 400 + Math.cos(a2) * 700},
+                    new double[]{300, 300 + Math.sin(a1) * 700, 300 + Math.sin(a2) * 700}, 3);
+        }
+
+        double panelX = 190;
+        double panelWidth = 420;
+        drawMenuPanel(panelX, 130, panelWidth, 340);
+
+        gc.setTextAlign(TextAlignment.CENTER);
+        gc.setFill(Color.web("#d1a85b"));
+        gc.setFont(Font.font("Serif", FontWeight.BOLD, 12));
+        gc.fillText("SENTINELA  /  FIM DA JORNADA", 400, 170);
+        drawFittedCenteredText("VOCÊ VENCEU!", 400, 222, "Serif", FontWeight.EXTRA_BOLD, 44, 24,
+                panelWidth - 48, Color.web("#ffd166"));
+        gc.setTextAlign(TextAlignment.CENTER);
+        gc.setFill(Color.web("#e8dcc2"));
+        gc.setFont(Font.font("SansSerif", FontWeight.NORMAL, 13));
+        gc.fillText("O Senhor do Fogo caiu e a Luz voltou ao mundo.", 400, 246);
+        gc.setFill(Color.web("#a1a1aa"));
+        gc.setFont(Font.font("SansSerif", FontWeight.NORMAL, 12));
+        gc.fillText("Parabéns, Paladino: você venceu o jogo!", 400, 264);
+        drawMenuDivider(panelX + 38, 276, panelX + panelWidth - 38);
+
+        String[] options = {"Jogar novamente", "Sair"};
         for (int i = 0; i < options.length; i++) {
             drawMenuButton(MenuLayout.GAME_OVER.x(),
                     MenuLayout.GAME_OVER.firstBaseline() + i * MenuLayout.GAME_OVER.step(),
@@ -761,21 +816,27 @@ public class Renderer {
                         gc.setFill(Color.web("#5a4d6b", 0.6));
                         gc.fillOval(px + 8, py + 9, 4, 3);
                     }
-                    case SNOW_FLOOR -> {
-                        // Sombra inferior discreta dando sensação de profundidade ao solo nevado
-                        gc.setFill(Color.web("#cbd5e1", 0.4));
+                    case BASALT_FLOOR -> {
+                        // Sombra inferior discreta dando sensação de profundidade à rocha vulcânica
+                        gc.setFill(Color.web("#140b09", 0.4));
                         gc.fillRect(px + 2, py + tileSize - 4, tileSize - 4, 2);
                     }
-                    case DEEP_SNOW -> {
-                        // Bancos elevados de neve fofa acumulada que justificam a penalidade de marcha
+                    case ASH -> {
+                        // Montes de cinza acumulada que justificam a penalidade de marcha
                         gc.fillOval(px + 4, py + 8, 16, 10);
                         gc.fillOval(px + 18, py + 18, 16, 12);
                     }
-                    case ICE -> {
-                        // Fissuras diagonais translúcidas simulando placa de gelo cristalino
-                        gc.setStroke(Color.web("#ffffff", 0.7));
+                    case OBSIDIAN -> {
+                        // Reflexos diagonais translúcidos simulando vidro vulcânico polido
+                        gc.setStroke(Color.web("#d9d2ff", 0.7));
                         gc.strokeLine(px + 6, py + 8, px + 22, py + 24);
                         gc.strokeLine(px + 22, py + 24, px + 32, py + 20);
+                    }
+                    case LAVA -> {
+                        // Veios incandescentes horizontais sugerindo o fluxo do magma
+                        gc.setStroke(Color.web("#ffd166", 0.55));
+                        gc.strokeLine(px + 4, py + 12, px + 20, py + 12);
+                        gc.strokeLine(px + 18, py + 26, px + 34, py + 26);
                     }
                     case WATER -> {
                         // Traços horizontais representando correnteza do rio vertical
@@ -796,8 +857,8 @@ public class Renderer {
                 drawBiomeTileDetails(map.getCurrentMapType(), type, c, r, px, py, tileSize);
 
                 // Grade discreta, tingida pela luz ambiente de cada bioma.
-                gc.setStroke(map.getCurrentMapType() == MapType.SNOW
-                        ? Color.web("#eaf8ff", 0.12)
+                gc.setStroke(map.getCurrentMapType() == MapType.LAVA
+                        ? Color.web("#ffb38a", 0.10)
                         : map.getCurrentMapType() == MapType.FOREST
                         ? Color.web("#b8d5a5", 0.09)
                         : Color.web("#d6c6a5", 0.09));
@@ -811,7 +872,7 @@ public class Renderer {
         switch (biome) {
             case DUNGEON -> drawDungeonTile(terrain, col, row, x, y, size);
             case FOREST -> drawForestTile(terrain, col, row, x, y, size);
-            case SNOW -> drawSnowTile(terrain, col, row, x, y, size);
+            case LAVA -> drawLavaTile(terrain, col, row, x, y, size);
         }
     }
 
@@ -896,52 +957,60 @@ public class Renderer {
         }
     }
 
-    private void drawSnowTile(TerrainType terrain, int col, int row, double x, double y, int size) {
+    private void drawLavaTile(TerrainType terrain, int col, int row, double x, double y, int size) {
         int glint = Math.floorMod(col * 13 + row * 19, 9);
-        if (terrain == TerrainType.SNOW_FLOOR) {
-            gc.setFill(Color.web("#ffffff", 0.26));
-            gc.fillOval(x + 6 + glint, y + 8, 2, 2);
-            gc.fillOval(x + 29 - glint / 2.0, y + 26, 1.8, 1.8);
-            gc.setStroke(Color.web("#9ec5d5", 0.22));
+        if (terrain == TerrainType.BASALT_FLOOR) {
+            // Rachaduras finas e pontos de brasa esparsos sobre a rocha escura
+            gc.setStroke(Color.web("#8a5a48", 0.30));
             gc.setLineWidth(1);
             gc.strokeLine(x + 3, y + 35, x + 15, y + 33);
+            gc.strokeLine(x + 15, y + 33, x + 19, y + 28);
             if ((col + row * 2) % 5 == 0) {
                 gc.strokeLine(x + 24, y + 7, x + 36, y + 9);
             }
-        } else if (terrain == TerrainType.DEEP_SNOW) {
-            gc.setFill(Color.web("#f5fbff", 0.42));
+            if ((col * 7 + row * 3) % 11 == 0) {
+                gc.setFill(Color.web("#ff8c42", 0.55));
+                gc.fillOval(x + 8 + glint, y + 10, 2.4, 2.4);
+            }
+        } else if (terrain == TerrainType.ASH) {
+            gc.setFill(Color.web("#b5aca7", 0.34));
             gc.fillOval(x + 4, y + 9, 19, 10);
             gc.fillOval(x + 17, y + 17, 19, 12);
-            gc.setStroke(Color.web("#718fa3", 0.36));
+            gc.setStroke(Color.web("#2d2624", 0.40));
             gc.setLineWidth(1);
             gc.strokeArc(x + 5, y + 12, 27, 16, 195, 145, javafx.scene.shape.ArcType.OPEN);
-        } else if (terrain == TerrainType.ICE) {
-            gc.setStroke(Color.web("#f3ffff", 0.76));
+        } else if (terrain == TerrainType.OBSIDIAN) {
+            gc.setStroke(Color.web("#e4deff", 0.72));
             gc.setLineWidth(1.5);
             gc.strokeLine(x + 5, y + 7, x + 17, y + 18);
             gc.strokeLine(x + 17, y + 18, x + 13, y + 26);
             gc.strokeLine(x + 17, y + 18, x + 30, y + 15);
-            gc.setStroke(Color.web("#63a7c2", 0.42));
+            gc.setStroke(Color.web("#ff6b2c", 0.30));
             gc.setLineWidth(1);
             gc.strokeLine(x + 7, y + 9, x + 18, y + 19);
-        } else if (terrain == TerrainType.ABYSS) {
-            gc.setFill(Color.web("#14334b", 0.72));
+        } else if (terrain == TerrainType.LAVA) {
+            // Lava pulsante: o brilho oscila com o tempo e cada tile tem fase própria
+            double t = System.nanoTime() / 1_000_000_000.0;
+            double pulse = 0.5 + 0.5 * Math.sin(t * 2.2 + col * 0.7 + row * 0.9);
+            gc.setFill(Color.web("#ff9f1c", 0.18 + 0.22 * pulse));
             gc.fillRect(x + 2, y + 2, size - 4, size - 4);
-            gc.setStroke(Color.web("#5ab5d2", 0.52));
+            gc.setStroke(Color.web("#ffe08a", 0.50));
             gc.setLineWidth(1.3);
-            gc.strokeLine(x + 5, y + 8 + glint, x + 15, y + 13 + glint);
-            gc.strokeLine(x + 24, y + 27 - glint / 2.0, x + 34, y + 32 - glint / 2.0);
-            gc.setFill(Color.web("#8be0f2", 0.32));
-            gc.fillOval(x + 18, y + 18, 3, 3);
+            double wave = (row % 2 == 0) ? 0 : 7;
+            gc.strokeLine(x + 4 + wave, y + 10 + glint / 3.0, x + 16 + wave, y + 10 + glint / 3.0);
+            gc.strokeLine(x + 19 - wave, y + 24, x + 34 - wave, y + 24);
+            gc.setFill(Color.web("#fff3b0", 0.30 + 0.25 * pulse));
+            gc.fillOval(x + 10 + glint, y + 16, 3, 3);
         } else if (terrain == TerrainType.WALL || terrain == TerrainType.GATE_BARRIER) {
-            gc.setFill(Color.web("#edf7fa", 0.78));
+            // Rocha vulcânica escura com chanfro superior avermelhado e frestas de brasa
+            gc.setFill(Color.web("#4a3a36", 0.80));
             gc.fillPolygon(new double[]{x + 2, x + 10, x + 18, x + 25, x + 38, x + 38, x + 2},
                     new double[]{y + 3, y + 7, y + 2, y + 8, y + 4, y + 13, y + 13}, 7);
-            gc.setStroke(Color.web("#a5c1cc", 0.34));
+            gc.setStroke(Color.web("#c2603a", 0.38));
             gc.setLineWidth(1);
             gc.strokeLine(x + 4, y + 16, x + 15, y + 21);
             gc.strokeLine(x + 26, y + 17, x + 36, y + 23);
-            gc.setFill(Color.web("#17232c", 0.55));
+            gc.setFill(Color.web("#12090a", 0.60));
             gc.fillRect(x + 2, y + 28, size - 4, 8);
         }
     }
@@ -963,7 +1032,7 @@ public class Renderer {
             double py = p.getRow() * tileSize;
             double pulse = p.getPulse();
 
-            // Fundo escuro circular para destacar o anel luminoso em biomas claros como o Pico Nevado
+            // Fundo escuro circular para destacar o anel luminoso em biomas de tons vivos como as Terras do Fogo
             gc.setFill(Color.web("#000000", 0.6));
             gc.fillOval(px + 4, py + 4, tileSize - 8, tileSize - 8);
 
@@ -1069,65 +1138,6 @@ public class Renderer {
     }
 
     // ==========================================================================
-    // 4. RENDERIZAÇÃO DAS ROTAS HEURÍSTICAS CALCULADAS PELO A*
-    // ==========================================================================
-    /**
-     * Desenha sobre o terreno as polilinhas contínuas ligando cada agente à sua sequência atual
-     * de nós A*, destacando waypoints com a cor característica do arquétipo e numeração de passos.
-     *
-     * @param enemies Lista dos agentes de IA ativos cujas rotas serão exibidas.
-     */
-    private void drawAStarPaths(List<Enemy> enemies) {
-        int tileSize = TileMap.TILE_SIZE;
-
-        for (Enemy enemy : enemies) {
-            List<Node> path = enemy.getCurrentPath();
-            if (path == null || path.isEmpty()) continue;
-
-            Color pathColor = enemy.getArchetype().getPrimaryColor();
-            Color glowColor = enemy.getArchetype().getAccentColor();
-
-            // Subcamada 1: Traço vetorial contínuo partindo do centro da entidade até o último waypoint
-            gc.setStroke(glowColor);
-            gc.setLineWidth(2.5);
-            gc.setLineCap(StrokeLineCap.ROUND);
-
-            double prevX = enemy.getX() + enemy.getWidth() / 2.0;
-            double prevY = enemy.getY() + enemy.getHeight() / 2.0;
-
-            for (Node node : path) {
-                double nodeCenterX = (node.getCol() * tileSize) + (tileSize / 2.0);
-                double nodeCenterY = (node.getRow() * tileSize) + (tileSize / 2.0);
-
-                gc.strokeLine(prevX, prevY, nodeCenterX, nodeCenterY);
-                prevX = nodeCenterX;
-                prevY = nodeCenterY;
-            }
-
-            // Subcamada 2: Marcadores circulares em cada célula da rota para inspecionar desvios por custo
-            for (Node node : path) {
-                double nodeCenterX = (node.getCol() * tileSize) + (tileSize / 2.0);
-                double nodeCenterY = (node.getRow() * tileSize) + (tileSize / 2.0);
-
-                // Contorno escuro para garantir contraste sobre pisos claros (como Neve Compacta)
-                gc.setFill(Color.web("#000000", 0.7));
-                gc.fillOval(nodeCenterX - 6, nodeCenterY - 6, 12, 12);
-
-                gc.setFill(pathColor);
-                gc.fillOval(nodeCenterX - 4, nodeCenterY - 4, 8, 8);
-
-                // Exibe índice ordinal dos primeiros 9 passos no modo completo para legibilidade sem poluição
-                if (hudDetailLevel == 0 && node.getStepIndex() > 0 && node.getStepIndex() <= 9) {
-                    gc.setFill(Color.WHITE);
-                    gc.setFont(Font.font("Consolas", FontWeight.BOLD, 8));
-                    gc.setTextAlign(TextAlignment.CENTER);
-                    gc.fillText(String.valueOf(node.getStepIndex()), nodeCenterX, nodeCenterY + 3);
-                }
-            }
-        }
-    }
-
-    // ==========================================================================
     // 5. RENDERIZAÇÃO VETORIAL DOS PERSONAGENS (PROTAGONISTA E ARQUÉTIPOS)
     // ==========================================================================
     /** Frame do ciclo de caminhada: 0 (parado) ou 1/2 (passos alternados). */
@@ -1181,8 +1191,13 @@ public class Renderer {
 
         switch (enemy.getArchetype()) {
             case DEMON -> {
-                drawGroundShadow(ex, ey, 26, 0.32);
-                sprites.draw(gc, SpriteAtlas.Sheet.DEMON, dir, walkFrame(enemy.isMoving(), enemy.getWalkTimer()), ex, ey);
+                if (enemy.isBoss()) {
+                    drawBoss(enemy, dir);
+                } else {
+                    drawGroundShadow(ex, ey, 26, 0.32);
+                    sprites.draw(gc, SpriteAtlas.Sheet.DEMON, dir,
+                            walkFrame(enemy.isMoving(), enemy.getWalkTimer()), ex, ey);
+                }
                 double cast = enemy.getCastProgress();
                 if (cast >= 0.0) {
                     drawCastGlow(enemy, cast);
@@ -1219,12 +1234,50 @@ public class Renderer {
         }
     }
 
+    /**
+     * Chefe final: o sprite do Demônio ampliado até o tamanho do corpo ({@link Enemy#BOSS_SIZE}), com aura
+     * pulsante (mais forte e alaranjada em fúria) e uma coroa de chifres dourados.
+     */
+    private void drawBoss(Enemy enemy, Direction dir) {
+        double ex = enemy.getX();
+        double ey = enemy.getY();
+        double size = enemy.getWidth();
+        double pulse = 0.5 + 0.5 * Math.sin(enemy.getAnimationTimer() * 0.9);
+        boolean enraged = enemy.isEnraged();
+
+        // Sombra no chão e aura (vermelho escuro; laranja incandescente quando enfurecido)
+        gc.setFill(Color.web("#000000", 0.35));
+        gc.fillOval(ex + 4, ey + size - 12, size - 8, 14);
+        gc.setFill(Color.web(enraged ? "#ff6b00" : "#d90429", 0.16 + 0.16 * pulse));
+        gc.fillOval(ex - 10, ey - 10, size + 20, size + 20);
+        gc.setFill(Color.web(enraged ? "#ffb703" : "#ff4d6d", 0.10 + 0.10 * pulse));
+        gc.fillOval(ex - 3, ey - 3, size + 6, size + 6);
+
+        // Sprite ampliado (a escala vem do tamanho do corpo; a suavização é desligada pelo SpriteAtlas)
+        gc.save();
+        gc.translate(ex, ey);
+        double scale = size / SpriteAtlas.SIZE;
+        gc.scale(scale, scale);
+        sprites.draw(gc, SpriteAtlas.Sheet.DEMON, dir, walkFrame(enemy.isMoving(), enemy.getWalkTimer()), 0, 0);
+        gc.restore();
+
+        // Coroa de três pontas dourada sobre a cabeça
+        double cx = ex + size / 2.0;
+        double top = ey - 8;
+        gc.setFill(Color.web("#ffd166"));
+        gc.fillPolygon(new double[]{cx - 14, cx - 14, cx - 7, cx, cx + 7, cx + 14, cx + 14},
+                new double[]{top + 10, top + 1, top + 6, top - 4, top + 6, top + 1, top + 10}, 7);
+        gc.setFill(Color.web("#d90429"));
+        gc.fillOval(cx - 2, top + 3, 4, 4);
+    }
+
     /** Orbe de fogo que cresce na frente do Demônio enquanto ele conjura (aviso para o jogador desviar). */
     private void drawCastGlow(Enemy enemy, double progress) {
         Direction d = enemy.getFacing();
-        double cx = enemy.getX() + enemy.getWidth() / 2.0 + d.getDx() * 20;
-        double cy = enemy.getY() + enemy.getHeight() / 2.0 + d.getDy() * 20 - 2;
-        double r = 3.0 + 9.0 * progress + Math.sin(progress * 40.0) * 1.2;
+        double reach = enemy.isBoss() ? 34 : 20;
+        double cx = enemy.getX() + enemy.getWidth() / 2.0 + d.getDx() * reach;
+        double cy = enemy.getY() + enemy.getHeight() / 2.0 + d.getDy() * reach - 2;
+        double r = (3.0 + 9.0 * progress + Math.sin(progress * 40.0) * 1.2) * (enemy.isBoss() ? 1.6 : 1.0);
         gc.setFill(Color.web("#ff6b00", 0.28));
         gc.fillOval(cx - r * 1.8, cy - r * 1.8, r * 3.6, r * 3.6);
         gc.setFill(Color.web("#ff9e00", 0.9));
@@ -1380,213 +1433,4 @@ public class Renderer {
         }
     }
 
-    // ==========================================================================
-    // 6. PAINÉIS OVERHEAD DE TELEMETRIA INDIVIDUAL
-    // ==========================================================================
-    /**
-     * Desenha o cartão de telemetria flutuante vinculado ao inimigo conforme o modo {@link #hudDetailLevel}.
-     * No modo completo, inclui detecção de colisão com a barra superior de 34 px e grampeamento de
-     * margens (viewport clamping) para manter todas as métricas 100% legíveis mesmo nos cantos do mapa.
-     *
-     * @param enemy Entidade de IA cuja telemetria será exibida.
-     */
-    private void drawEnemyOverheadHUD(Enemy enemy) {
-        if (hudDetailLevel == 2) return; // Modo oculto suprime completamente os painéis locais
-
-        double ex = enemy.getX();
-        double ey = enemy.getY();
-        double centerX = ex + enemy.getWidth() / 2.0;
-
-        if (hudDetailLevel == 0) {
-            // MODO COMPLETO: Caixa analítica com 4 linhas (Estado, Desempenho A*, F=G+H e Física de Terreno)
-            double boxW = 200.0;
-            double boxH = 58.0;
-            double boxX = centerX - boxW / 2.0;
-
-            // Posicionamento inteligente: prefere acima da cabeça; porém, se invadir a zona do cabeçalho
-            // global (y < 38 px), inverte automaticamente o cartão para baixo do sprite
-            double boxY = ey - boxH - 8.0;
-            if (boxY < viewY + 38.0) {
-                boxY = ey + enemy.getHeight() + 8.0;
-            }
-
-            // Clamping rígido dentro da área lógica útil (800x600) com margem de segurança de 6 px
-            boxX = Math.max(viewX + 6, Math.min(viewX + GameApplication.WIDTH - boxW - 6, boxX));
-            boxY = Math.min(viewY + GameApplication.HEIGHT - boxH - 6, boxY);
-
-            // Cartão translúcido escuro com borda colorida na identidade do arquétipo
-            gc.setFill(Color.web("#0b090a", 0.90));
-            gc.fillRoundRect(boxX, boxY, boxW, boxH, 6, 6);
-            gc.setStroke(enemy.getArchetype().getPrimaryColor());
-            gc.setLineWidth(1.2);
-            gc.strokeRoundRect(boxX, boxY, boxW, boxH, 6, 6);
-
-            gc.setFont(Font.font("Consolas", FontWeight.BOLD, 10));
-            gc.setTextAlign(TextAlignment.LEFT);
-
-            // Linha 1: Identificação do Arquétipo e Estado Tático
-            gc.setFill(enemy.getArchetype().getAccentColor());
-            gc.fillText(String.format("[%s] %s", enemy.getArchetype().getDisplayName(), enemy.getAiState()), boxX + 6, boxY + 13);
-
-            // Linha 2: Latência computacional do A*, contagem de nós avaliados e waypoints restantes
-            gc.setFont(Font.font("Consolas", FontWeight.NORMAL, 9));
-            gc.setFill(Color.web("#e0e1dd"));
-            if (enemy.getArchetype().canPhaseThroughWalls()) {
-                // O Espírito voa em linha reta por cima do cenário: não há busca A* para mostrar
-                gc.fillText("Rota: LINHA RETA (sem A*, ignora o mapa)", boxX + 6, boxY + 26);
-                gc.fillText(String.format("Em parede: %s", enemy.isPhasing() ? "SIM (atravessando)" : "NÃO"),
-                        boxX + 6, boxY + 39);
-            } else {
-                gc.fillText(String.format("A* Lat: %.2f ms | Nós: %d | Passos: %d",
-                        enemy.getAstarLatencyMs(), enemy.getNodesExplored(), enemy.getStepsRemaining()), boxX + 6, boxY + 26);
-
-                // Linha 3: Decomposição matemática da função de avaliação F = G + H
-                gc.fillText(String.format("Score Rota F: %d (G:%d + H:%d)",
-                        enemy.getPathCost() + enemy.getHeuristicDistance(),
-                        enemy.getPathCost(), enemy.getHeuristicDistance()), boxX + 6, boxY + 39);
-            }
-
-            // Linha 4: Velocidade instantânea e custo efetivo do solo (destaca em âmbar quando desacelerado)
-            Color statusColor = enemy.getCurrentSlowPercent() > 0 ? Color.web("#ffb703") : Color.web("#52b788");
-            gc.setFill(statusColor);
-            gc.fillText(String.format("Vel: %.0f px/s | %s (Custo:%d)",
-                    enemy.getCurrentSpeed(), enemy.getCurrentTerrainName(), enemy.getCurrentTerrainCost()), boxX + 6, boxY + 52);
-
-        } else if (hudDetailLevel == 1) {
-            // MODO COMPACTO: Etiqueta resumida exibindo apenas o nome do agente e a latência do último A*
-            double badgeW = 120.0;
-            double badgeH = 20.0;
-            double badgeX = centerX - badgeW / 2.0;
-            double badgeY = ey - badgeH - 6.0;
-
-            gc.setFill(Color.web("#0b090a", 0.85));
-            gc.fillRoundRect(badgeX, badgeY, badgeW, badgeH, 4, 4);
-            gc.setStroke(enemy.getArchetype().getPrimaryColor());
-            gc.setLineWidth(1.0);
-            gc.strokeRoundRect(badgeX, badgeY, badgeW, badgeH, 4, 4);
-
-            gc.setFont(Font.font("Consolas", FontWeight.BOLD, 9));
-            gc.setTextAlign(TextAlignment.CENTER);
-            gc.setFill(Color.WHITE);
-            gc.fillText(enemy.getArchetype().canPhaseThroughWalls()
-                            ? String.format("%s | sem A*", enemy.getArchetype().getDisplayName())
-                            : String.format("%s | A*:%.2fms", enemy.getArchetype().getDisplayName(), enemy.getAstarLatencyMs()),
-                    centerX, badgeY + 14);
-        }
-    }
-
-    /**
-     * Renderiza o painel de telemetria física acima (ou abaixo, próximo ao topo) do protagonista,
-     * evidenciando em tempo real o terreno pisado, seu peso e o efeito resultante na velocidade.
-     *
-     * @param player Entidade do jogador.
-     */
-    private void drawPlayerOverheadHUD(Player player) {
-        if (hudDetailLevel == 2) return;
-
-        double px = player.getX();
-        double py = player.getY();
-        double centerX = px + player.getWidth() / 2.0;
-
-        double boxW = 190.0;
-        double boxH = 46.0;
-        double boxX = centerX - boxW / 2.0;
-        // Evita sobreposição com o cabeçalho superior global invertendo para baixo da hitbox
-        double boxY = py - boxH - 8.0;
-        if (boxY < viewY + 38.0) {
-            boxY = py + player.getHeight() + 8.0;
-        }
-
-        // Restringe horizontal e verticalmente dentro das margens visíveis da tela
-        boxX = Math.max(viewX + 6, Math.min(viewX + GameApplication.WIDTH - boxW - 6, boxX));
-        boxY = Math.min(viewY + GameApplication.HEIGHT - boxH - 6, boxY);
-
-        gc.setFill(Color.web("#0b090a", 0.88));
-        gc.fillRoundRect(boxX, boxY, boxW, boxH, 6, 6);
-        gc.setStroke(Color.web("#ffd166"));
-        gc.setLineWidth(1.2);
-        gc.strokeRoundRect(boxX, boxY, boxW, boxH, 6, 6);
-
-        gc.setFont(Font.font("Consolas", FontWeight.BOLD, 10));
-        gc.setTextAlign(TextAlignment.LEFT);
-
-        // Linha 1: Rótulo identificador do protagonista em dourado
-        gc.setFill(Color.web("#ffd166"));
-        gc.fillText("[PALADINO] - JOGADOR", boxX + 6, boxY + 13);
-
-        // Linha 2: Material e peso nominal A* da célula sob o centro do jogador
-        gc.setFont(Font.font("Consolas", FontWeight.NORMAL, 9));
-        gc.setFill(Color.web("#e0e1dd"));
-        gc.fillText(String.format("Terreno: %s (Custo:%d)",
-                player.getCurrentTerrainName(), player.getCurrentTerrainCost()), boxX + 6, boxY + 26);
-
-        // Linha 3: Comparação entre velocidade instantânea vs. nominal e etiqueta de efeito físico
-        Color speedColor = player.getCurrentSlowPercent() > 0 ? Color.web("#e63946") : Color.web("#52b788");
-        gc.setFill(speedColor);
-        gc.fillText(String.format("Vel: %.0f/%.0f px/s | %s",
-                player.getCurrentSpeed(), player.getBaseSpeed(), player.getStatusEffect()), boxX + 6, boxY + 39);
-    }
-
-    // ==========================================================================
-    // 7. BARRA SUPERIOR DE TELEMETRIA GLOBAL E NOTIFICAÇÕES
-    // ==========================================================================
-    /**
-     * Renderiza o painel fixo no topo ({@code 800 x 34 px}) com identificação do projeto e bioma,
-     * taxa instantânea de quadros por segundo (FPS), passo temporal ({@code deltaTime}), atalhos de teclado
-     * e o toast de notificação temporário centralizado logo abaixo do cabeçalho.
-     *
-     * @param world     Mundo ativo fornecendo mapa, lista de inimigos e notificação pendente.
-     * @param deltaTime Intervalo do quadro em segundos (protegido contra divisão por zero).
-     */
-    private void drawGlobalTelemetryHeader(GameWorld world, double deltaTime) {
-        // Fundo escuro semitransparente de 34 px ao longo de toda a largura superior
-        gc.setFill(Color.web("#050505", 0.90));
-        gc.fillRect(0, 0, GameApplication.WIDTH, 34);
-
-        // Filete separador inferior delimitando a área de instrumentação
-        gc.setStroke(Color.web("#2b2d42"));
-        gc.setLineWidth(1.0);
-        gc.strokeLine(0, 34, GameApplication.WIDTH, 34);
-
-        gc.setFont(Font.font("Consolas", FontWeight.BOLD, 11));
-        gc.setTextAlign(TextAlignment.LEFT);
-
-        // Coluna esquerda: título do sistema e bioma em execução
-        gc.setFill(Color.web("#ffd166"));
-        gc.fillText("PROJECT FADE TO BLACK", 12, 16);
-
-        gc.setFont(Font.font("Consolas", FontWeight.NORMAL, 10));
-        gc.setFill(Color.web("#a8dadc"));
-        gc.fillText(String.format("MAPA: %s", world.getTileMap().getCurrentMapType().getTitle().toUpperCase()), 12, 28);
-
-        // Coluna central: FPS protegido contra divisão por zero caso deltaTime tenda a zero
-        int fps = (int) (1.0 / Math.max(0.0001, deltaTime));
-        gc.setFill(Color.web("#e0e1dd"));
-        gc.fillText(String.format("FPS: %d | Delta: %.3fs | Agentes IA: %d/%d Ativos",
-                fps, deltaTime, world.getEnemies().size(), world.getEnemiesSpawned()), 260, 20);
-
-        // Coluna direita: referência rápida de comandos interativos
-        gc.setFill(Color.web("#ced4da"));
-        gc.fillText("[ESPAÇO] Mecanismos | [H] HUD IA | [T] Trocar Mapa", 520, 20);
-
-        // Faixa flutuante de notificação temporária exibida em transições e acionamentos manuais
-        String notification = world.getLastNotification();
-        if (notification != null) {
-            double notifW = 320;
-            double notifH = 22;
-            double nx = (GameApplication.WIDTH - notifW) / 2.0;
-            double ny = 40;
-
-            gc.setFill(Color.web("#000000", 0.85));
-            gc.fillRoundRect(nx, ny, notifW, notifH, 6, 6);
-            gc.setStroke(Color.web("#48cae4"));
-            gc.setLineWidth(1.0);
-            gc.strokeRoundRect(nx, ny, notifW, notifH, 6, 6);
-
-            gc.setFill(Color.web("#48cae4"));
-            gc.setFont(Font.font("Consolas", FontWeight.BOLD, 10));
-            gc.setTextAlign(TextAlignment.CENTER);
-            gc.fillText(notification, GameApplication.WIDTH / 2.0, ny + 15);
-        }
-    }
 }

@@ -1,6 +1,7 @@
 package cloud.plataformatech.fadetoblack.rendering;
 
 import cloud.plataformatech.fadetoblack.app.GameApplication;
+import cloud.plataformatech.fadetoblack.entity.Enemy;
 import cloud.plataformatech.fadetoblack.entity.Player;
 import cloud.plataformatech.fadetoblack.world.GameWorld;
 import cloud.plataformatech.fadetoblack.world.MapType;
@@ -70,6 +71,7 @@ public class GameHud {
 
         drawLowHealthVignette(gc, player);
         drawTopBar(gc, world, deltaTime, telemetry);
+        drawBossBar(gc, world);
         drawBottomBar(gc, player);
         drawNotification(gc, world.getLastNotification());
     }
@@ -108,6 +110,35 @@ public class GameHud {
             gc.fillText(String.format("FPS: %d | Delta: %.3fs | Agentes IA: %d/%d",
                     fps, deltaTime, world.getEnemies().size(), world.getEnemiesSpawned()), w - 10, 20);
         }
+    }
+
+    // ==========================================================================
+    // BARRA DO CHEFE: aparece sob a barra superior enquanto o chefe final persegue o Paladino
+    // ==========================================================================
+    private void drawBossBar(GraphicsContext gc, GameWorld world) {
+        Enemy boss = world.getBoss();
+        if (boss == null || !boss.isAggro()) {
+            return;
+        }
+        double barW = 320.0;
+        double barH = 12.0;
+        double x = (GameApplication.WIDTH - barW) / 2.0;
+        double y = TOP_H + 22.0;
+        double ratio = Math.max(0.0, Math.min(1.0, boss.getHealth() / boss.getMaxHealth()));
+
+        gc.setTextAlign(TextAlignment.CENTER);
+        gc.setFont(Font.font(SERIF, FontWeight.BOLD, 12));
+        gc.setFill(boss.isEnraged() ? Color.web("#ff9e4a") : GOLD);
+        gc.fillText(Enemy.BOSS_NAME.toUpperCase() + (boss.isEnraged() ? "  -  EM FÚRIA" : ""),
+                GameApplication.WIDTH / 2.0, y - 6);
+
+        gc.setFill(withAlpha(IRON_DARK, 0.9));
+        gc.fillRect(x - 2, y - 2, barW + 4, barH + 4);
+        gc.setFill(boss.isEnraged() ? Color.web("#ff6b00") : Color.web("#d90429"));
+        gc.fillRect(x, y, barW * ratio, barH);
+        gc.setStroke(GOLD_DIM);
+        gc.setLineWidth(1.5);
+        gc.strokeRect(x - 2, y - 2, barW + 4, barH + 4);
     }
 
     // ==========================================================================
@@ -303,7 +334,7 @@ public class GameHud {
         return switch (map) {
             case DUNGEON -> Color.web("#e5383b");
             case FOREST -> Color.web("#74c69d");
-            case SNOW -> Color.web("#90e0ef");
+            case LAVA -> Color.web("#ff9e4a");
         };
     }
 

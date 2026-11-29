@@ -9,12 +9,12 @@ import javafx.scene.paint.Color;
  * além das cores atmosféricas empregadas na limpeza do plano de fundo pelo {@code Renderer}.</p>
  */
 public enum MapType {
-    /** Bioma subterrâneo estruturado em corredores de pedra, poças de piche e portões mecânicos. */
-    DUNGEON("Masmorra Sombria", "Catacumbas subterrâneas com piche e portões de ferro", Color.web("#100c14"), Color.web("#800e13"), 40, 30),
-    /** Bioma pantanoso dividido por rio vertical, lamaçais densos e pontes levadiças alternadas. */
-    FOREST("Floresta Corrompida", "Bosque pantanoso amaldiçoado com lama e pontes levadiças", Color.web("#081c15"), Color.web("#2d6a4f"), 20, 15),
-    /** Bioma glacial de alto contraste físico com neve profunda, placas de gelo inercial e abismo central. */
-    SNOW("Pico Nevado", "Montanhas boreais com nevascas, neve profunda e placas de gelo", Color.web("#1b263b"), Color.web("#48cae4"), 20, 15);
+    /** Primeiro bioma: bosque pantanoso cortado por rios, com lamaçais, piche e pontes levadiças alternadas. */
+    FOREST("Floresta Corrompida", "Bosque pantanoso amaldiçoado com lama e pontes levadiças", Color.web("#081c15"), Color.web("#2d6a4f"), 40, 30, 4, 25),
+    /** Segundo bioma: subterrâneo estruturado em salas de pedra, poças de piche e portões mecânicos. */
+    DUNGEON("Masmorra Sombria", "Catacumbas subterrâneas com piche e portões de ferro", Color.web("#100c14"), Color.web("#800e13"), 40, 30, 4, 4),
+    /** Terceiro bioma: caldeira vulcânica com rios de lava, placas de obsidiana inercial e campos de cinzas densas. */
+    LAVA("Terras do Fogo", "Vulcão em erupção com rios de lava, obsidiana polida e cinzas", Color.web("#1f0a06"), Color.web("#ff6b2c"), 40, 30, 4, 5);
 
     private final String title;
     private final String description;
@@ -23,14 +23,30 @@ public enum MapType {
     // Tamanho do mapa em tiles. Mapas maiores que a tela (20x15) rolam com a câmera.
     private final int cols;
     private final int rows;
+    // Tile onde o Paladino começa o bioma (início da partida, reinício e atalho de troca de mapa)
+    private final int spawnCol;
+    private final int spawnRow;
 
-    MapType(String title, String description, Color ambientColor, Color themeAccent, int cols, int rows) {
+    MapType(String title, String description, Color ambientColor, Color themeAccent, int cols, int rows,
+            int spawnCol, int spawnRow) {
         this.title = title;
         this.description = description;
         this.ambientColor = ambientColor;
         this.themeAccent = themeAccent;
         this.cols = cols;
         this.rows = rows;
+        this.spawnCol = spawnCol;
+        this.spawnRow = spawnRow;
+    }
+
+    /** @return Coluna (em tiles) onde o Paladino começa este bioma. */
+    public int getSpawnCol() {
+        return spawnCol;
+    }
+
+    /** @return Linha (em tiles) onde o Paladino começa este bioma. */
+    public int getSpawnRow() {
+        return spawnRow;
     }
 
     /**

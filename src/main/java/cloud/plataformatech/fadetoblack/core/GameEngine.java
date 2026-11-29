@@ -130,14 +130,14 @@ public class GameEngine extends AnimationTimer {
             handleSettingsMenu();
         } else if (!gameStarted) {
             handleMainMenu();
-        } else if (gameWorld.isGameOver()) {
+        } else if (isEndScreen()) {
             handleGameOver(deltaTime);
         } else {
             // Processa o menu de pausa antes das demais entradas.
             handlePauseMenu();
         }
 
-        if (gameStarted && !paused && !gameWorld.isGameOver()) {
+        if (gameStarted && !paused && !isEndScreen()) {
             // Processa comandos de inspeção antes de atualizar o mundo
             handleDebugShortcuts();
 
@@ -178,7 +178,8 @@ public class GameEngine extends AnimationTimer {
     }
 
     /**
-     * Tela de game over: "Tentar novamente" reinicia a partida do começo; "Sair" volta ao menu inicial.
+     * Tela de game over ou de vitória: a primeira opção ("Tentar novamente" / "Jogar novamente") reinicia a partida
+     * do começo; "Sair" volta ao menu inicial.
      * Aceita teclado e mouse, mas só depois de um curto atraso após a morte.
      */
     private void handleGameOver(double deltaTime) {
@@ -222,6 +223,11 @@ public class GameEngine extends AnimationTimer {
         enterKeyWasPressed = enterPressed;
     }
 
+    /** Tela final ativa: o Paladino morreu (game over) ou derrotou o chefe (vitória). */
+    private boolean isEndScreen() {
+        return gameWorld.isGameOver() || gameWorld.isVictory();
+    }
+
     private void handlePauseMenu() {
         boolean pausePressed = inputManager.isActionPressed(Action.PAUSE)
                 || (paused && inputManager.isKeyPressed(KeyCode.ESCAPE));
@@ -255,7 +261,7 @@ public class GameEngine extends AnimationTimer {
             switch (pauseMenuSelectedIndex) {
                 case 0 -> paused = false;
                 case 1 -> {
-                    gameWorld.changeMap(MapType.DUNGEON, 4, 4);
+                    gameWorld.restart();
                     paused = false;
                 }
                 case 2 -> openSettings(true);
@@ -375,7 +381,7 @@ public class GameEngine extends AnimationTimer {
         if (settingsOpen) {
             return settingsSelectedIndex;
         }
-        if (gameStarted && gameWorld.isGameOver()) {
+        if (gameStarted && isEndScreen()) {
             return gameOverSelectedIndex;
         }
         return gameStarted ? pauseMenuSelectedIndex : mainMenuSelectedIndex;
@@ -384,7 +390,7 @@ public class GameEngine extends AnimationTimer {
     private void setSelectedIndex(int index) {
         if (settingsOpen) {
             settingsSelectedIndex = index;
-        } else if (gameStarted && gameWorld.isGameOver()) {
+        } else if (gameStarted && isEndScreen()) {
             gameOverSelectedIndex = index;
         } else if (gameStarted && paused) {
             pauseMenuSelectedIndex = index;
@@ -415,11 +421,11 @@ public class GameEngine extends AnimationTimer {
         if (tPressed && !tKeyWasPressed) {
             MapType current = gameWorld.getTileMap().getCurrentMapType();
             MapType next = switch (current) {
-                case DUNGEON -> MapType.FOREST;
-                case FOREST -> MapType.SNOW;
-                case SNOW -> MapType.DUNGEON;
+                case FOREST -> MapType.DUNGEON;
+                case DUNGEON -> MapType.LAVA;
+                case LAVA -> MapType.FOREST;
             };
-            gameWorld.changeMap(next, 4, 7);
+            gameWorld.changeMap(next, next.getSpawnCol(), next.getSpawnRow());
         }
         tKeyWasPressed = tPressed;
 
@@ -470,7 +476,9 @@ public class GameEngine extends AnimationTimer {
         if (settingsOpen) {
             renderer.drawSettingsMenu(inputManager, settingsSelectedIndex, awaitingBinding,
                     settingsMessage, settingsFromPause, renderer.getHudDetailLevel());
-        } else if (gameWorld.isGameOver()) {
+        } else if (gameWorld.isVictory()) {
+            renderer.drawVictory(gameOverSelectedIndex, gameOverElapsed);
+        } else if (isEndScreen()) {
             renderer.drawGameOver(gameOverSelectedIndex, gameOverElapsed);
         } else if (paused) {
             renderer.drawThemedPauseMenu(pauseMenuSelectedIndex);

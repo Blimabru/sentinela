@@ -124,15 +124,15 @@ public class GameApplication extends Application {
         engine.render(0.016);
         engine.takeScreenshot("2_floresta_corrompida_pontes.png");
 
-        // 3. Mapa do Pico Nevado: posiciona o protagonista junto às placas de gelo e neve profunda
-        engine.getGameWorld().changeMap(MapType.SNOW, 4, 7);
-        engine.getGameWorld().setNotification("Bioma 3: Pico Nevado - Placas de Gelo e Neve Densa");
+        // 3. Mapa das Terras do Fogo: posiciona o protagonista junto às placas de obsidiana e ao rio de lava
+        engine.getGameWorld().changeMap(MapType.LAVA, 4, 7);
+        engine.getGameWorld().setNotification("Bioma 3: Terras do Fogo - Obsidiana, Cinzas e Rios de Lava");
         for (int i = 0; i < 10; i++) engine.update(0.05);
         engine.render(0.016);
-        engine.takeScreenshot("3_pico_nevado_gelo.png");
+        engine.takeScreenshot("3_terras_do_fogo.png");
 
         // 4. Demonstração de Obstáculos Dinâmicos: posiciona junto à ponte norte e aciona abertura/fechamento manual
-        engine.getGameWorld().changeMap(MapType.FOREST, 8, 4);
+        engine.getGameWorld().changeMap(MapType.FOREST, 18, 4);
         engine.getGameWorld().toggleNearestObstacle();
         engine.getGameWorld().setNotification("Mecânica: Portões Mecânicos e Pontes Móveis Interativas");
         for (int i = 0; i < 5; i++) engine.update(0.05);

@@ -15,7 +15,7 @@ import java.util.Set;
  *
  * <p>Modela o {@link TileMap} como um grafo ponderado em grade ortogonal e calcula a rota de custo
  * mínimo entre origem e alvo. O algoritmo pondera custos variáveis de travessia (ex.: lama = 2,
- * neve profunda = 3, piche = 4) e aceita um modificador estratégico ({@link TerrainCostModifier})
+ * cinzas = 3, piche = 4) e aceita um modificador estratégico ({@link TerrainCostModifier})
  * para adaptar a avaliação de custos às características de cada arquétipo de IA.</p>
  */
 public class AStarPathfinder {
