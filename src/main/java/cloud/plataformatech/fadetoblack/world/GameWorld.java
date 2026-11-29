@@ -342,7 +342,6 @@ public class GameWorld {
             double[] spot = findFreeSpot(player.getX(), player.getY(), player.getWidth(), player.getHeight(), obs);
             if (spot != null) {
                 player.setPosition(spot[0], spot[1]);
-                setNotification("Você foi empurrado para fora da passagem!");
             }
         }
 

@@ -244,7 +244,7 @@ public class TileMap {
             fillRect(t[0], t[1], t[2], t[3], TerrainType.WALL);
         }
 
-        // Acampamento inicial (sudoeste): paliçada a leste com porta deslizante e abertura ao norte
+        // Acampamento inicial (sudoeste): paliçada a leste e abertura ao norte
         fillRect(8, 19, 8, 28, TerrainType.WALL);
         fillRect(1, 19, 7, 19, TerrainType.WALL);
         fillRect(3, 19, 4, 19, TerrainType.GRASS);
@@ -269,10 +269,6 @@ public class TileMap {
                 DynamicObstacle.ObstacleType.DRAWBRIDGE, 20, 24, 1, 2, true, 3.5, 4.0));
         dynamicObstacles.add(new DynamicObstacle("bridge_east",
                 DynamicObstacle.ObstacleType.DRAWBRIDGE, 30, 15, 2, 1, false, 4.0, 3.5));
-
-        // Porta deslizante na paliçada do acampamento
-        dynamicObstacles.add(new DynamicObstacle("gate_forest_wood",
-                DynamicObstacle.ObstacleType.SLIDING_DOOR, 8, 24, 1, 1, false, 3.5, 3.5));
 
         // Portal para a Masmorra Sombria no extremo nordeste
         portals.add(new Portal(cols - 2, 1, MapType.DUNGEON, 4, 4, "Masmorra Sombria", Color.web("#800e13")));
