@@ -38,8 +38,13 @@ public enum TerrainType {
     WALL("Muralha de Pedra", false, 0, 0.0, Color.web("#1b1b1e"), Color.web("#373737")),
     /** Leito fluvial profundo atravessável apenas quando coberto por uma ponte levadiça abaixada. */
     WATER("Água Profunda", false, 0, 0.0, Color.web("#1d3557"), Color.web("#457b9d")),
-    /** Rio de lava incandescente intransponível; só pode ser cruzado sobre uma ponte levadiça abaixada. */
-    LAVA("Lava Incandescente", false, 0, 0.0, Color.web("#d9480f"), Color.web("#ffb703")),
+    /**
+     * Rio de lava incandescente. Morcegos, Espíritos e o A* genérico a tratam como intransponível (só cruzam sobre
+     * uma ponte levadiça abaixada). O Paladino pode pisar nela ({@link Tile#isWalkableForPlayer()}): anda a 60% da
+     * velocidade e leva dano contínuo. Os Demônios andam nela à vontade, sem lentidão
+     * ({@code EnemyArchetype.canWalkOn}).
+     */
+    LAVA("Lava Incandescente", false, 0, 0.60, Color.web("#d9480f"), Color.web("#ffb703")),
 
     // --- 4. Estruturas Especiais e Sobreposições Dinâmicas (DynamicOverride) ---
     /** Célula marcadora de portal interdimensional transitável pelo jogador e pelos inimigos. */

@@ -9,6 +9,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.PriorityQueue;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * Motor de busca heurística informada baseada no Algoritmo A* (A-Star).
@@ -76,6 +77,22 @@ public class AStarPathfinder {
      * @return Sequência ordenada de waypoints até o destino, ou lista vazia caso bloqueado/inválido.
      */
     public List<Node> findPath(int startCol, int startRow, int targetCol, int targetRow, TerrainCostModifier costModifier) {
+        return findPath(startCol, startRow, targetCol, targetRow, costModifier, null);
+    }
+
+    /**
+     * Igual à busca por arquétipo, mas com regra própria de passagem: permite, por exemplo, que o Demônio
+     * atravesse a lava, que continua bloqueada para os demais agentes.
+     *
+     * @param costModifier Estratégia de ponderação de terreno (se {@code null}, usa custo padrão).
+     * @param passable     Define se o agente pode ocupar a célula (se {@code null}, usa {@link Tile#isWalkable()}).
+     * @return Sequência ordenada de waypoints até o destino, ou lista vazia caso bloqueado/inválido.
+     */
+    public List<Node> findPath(int startCol, int startRow, int targetCol, int targetRow,
+                               TerrainCostModifier costModifier, Predicate<Tile> passable) {
+        if (passable == null) {
+            passable = Tile::isWalkable;
+        }
         // Inicia cronômetro monotônico de alta precisão em nanossegundos para medir latência real
         long startTime = System.nanoTime();
         nodesExplored = 0;
@@ -89,7 +106,7 @@ public class AStarPathfinder {
 
         // Guarda de segurança 2: evita explorar todo o grafo caso o alvo esteja em célula intransponível
         Tile targetTile = tileMap.getTile(targetCol, targetRow);
-        if (!targetTile.isWalkable()) {
+        if (!passable.test(targetTile)) {
             lastCalculationTimeMs = (System.nanoTime() - startTime) / 1_000_000.0;
             return new ArrayList<>();
         }
@@ -128,7 +145,7 @@ public class AStarPathfinder {
                 Tile neighborTile = tileMap.getTile(neighbor.getCol(), neighbor.getRow());
 
                 // Ignora células já expandidas (closedSet) ou obstáculos físicos (paredes, rios, portões fechados)
-                if (closedSet.contains(neighbor) || !neighborTile.isWalkable()) {
+                if (closedSet.contains(neighbor) || !passable.test(neighborTile)) {
                     continue;
                 }
 

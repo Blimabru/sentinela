@@ -235,7 +235,7 @@ public class Enemy {
                 this.aiState = "VIGIANDO";
                 this.currentSpeed = 0.0;
                 this.currentPath = null;
-                this.phasing = !currentTile.isWalkable();
+                this.phasing = !archetype.canWalkOn(currentTile);
                 return;
             }
             this.aiState = "RETORNANDO";
@@ -294,7 +294,7 @@ public class Enemy {
 
         // Espírito: não usa A*. Flutua em linha reta até o Paladino, atravessando paredes, portões e pontes
         if (archetype.canPhaseThroughWalls()) {
-            this.phasing = !currentTile.isWalkable();
+            this.phasing = !archetype.canWalkOn(currentTile);
             if (aggro) {
                 this.aiState = phasing ? "ATRAVESSANDO PAREDE" : "FLUTUANDO";
             }
@@ -400,7 +400,7 @@ public class Enemy {
             double t = (double) i / steps;
             int col = (int) Math.floor((ox + (tx - ox) * t) / TileMap.TILE_SIZE);
             int row = (int) Math.floor((oy + (ty - oy) * t) / TileMap.TILE_SIZE);
-            if (!tileMap.getTile(col, row).isWalkable()) {
+            if (tileMap.getTile(col, row).blocksProjectiles()) {
                 return false;
             }
         }
@@ -438,15 +438,47 @@ public class Enemy {
         int targetCol = (int) ((targetX + width / 2.0) / TileMap.TILE_SIZE);
         int targetRow = (int) ((targetY + height / 2.0) / TileMap.TILE_SIZE);
 
+        // Paladino dentro da lava e este agente não anda nela (só o Demônio anda): persegue até a margem mais próxima
+        if (!archetype.canWalkOn(tileMap.getTile(targetCol, targetRow))) {
+            int[] shore = nearestWalkableCell(targetCol, targetRow);
+            targetCol = shore[0];
+            targetRow = shore[1];
+        }
+
         // Injeta via expressão lambda o modificador biológico do arquétipo no motor A*
         currentPath = pathfinder.findPath(startCol, startRow, targetCol, targetRow,
-                tile -> archetype.modifyTerrainCost(tile));
+                tile -> archetype.modifyTerrainCost(tile), archetype::canWalkOn);
 
         // Sincroniza instantaneamente os contadores de telemetria pós-busca
         this.astarLatencyMs = pathfinder.getLastCalculationTimeMs();
         this.nodesExplored = pathfinder.getNodesExplored();
         this.pathCost = pathfinder.getLastPathCost();
         this.heuristicDistance = pathfinder.getLastInitialHCost();
+    }
+
+    /**
+     * Procura, em anéis crescentes (até 6 células), a célula transitável mais próxima de {@code (col, row)}.
+     * Usada quando o alvo está sobre a lava: o A* não aceita destino bloqueado, então o monstro vai até a margem.
+     *
+     * @return {@code {coluna, linha}} da margem; a própria célula se nada transitável for encontrado.
+     */
+    private int[] nearestWalkableCell(int col, int row) {
+        int[] best = {col, row};
+        double bestDist = Double.MAX_VALUE;
+        for (int radius = 1; radius <= 6 && bestDist == Double.MAX_VALUE; radius++) {
+            for (int dc = -radius; dc <= radius; dc++) {
+                for (int dr = -radius; dr <= radius; dr++) {
+                    if (Math.max(Math.abs(dc), Math.abs(dr)) != radius) continue;
+                    if (!archetype.canWalkOn(tileMap.getTile(col + dc, row + dr))) continue;
+                    double dist = Math.hypot(dc, dr);
+                    if (dist < bestDist) {
+                        bestDist = dist;
+                        best = new int[]{col + dc, row + dr};
+                    }
+                }
+            }
+        }
+        return best;
     }
 
     /**
@@ -461,7 +493,7 @@ public class Enemy {
         for (int i = 0; i < lookahead; i++) {
             Node node = currentPath.get(i);
             Tile t = tileMap.getTile(node.getCol(), node.getRow());
-            if (!t.isWalkable()) {
+            if (!archetype.canWalkOn(t)) {
                 return true;
             }
         }

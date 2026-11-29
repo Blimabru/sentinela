@@ -47,7 +47,7 @@ public class Projectile {
 
             int col = (int) Math.floor(x / TileMap.TILE_SIZE);
             int row = (int) Math.floor(y / TileMap.TILE_SIZE);
-            if (!tileMap.getTile(col, row).isWalkable()) {
+            if (tileMap.getTile(col, row).blocksProjectiles()) {
                 alive = false;
                 break;
             }

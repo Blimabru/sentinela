@@ -1,5 +1,6 @@
 package cloud.plataformatech.fadetoblack.entity;
 
+import cloud.plataformatech.fadetoblack.world.TerrainType;
 import cloud.plataformatech.fadetoblack.world.Tile;
 import javafx.scene.paint.Color;
 
@@ -84,12 +85,23 @@ public enum EnemyArchetype {
     public int modifyTerrainCost(Tile tile) {
         return switch (this) {
             // Demônio percebe a resistência plena do solo (custo integral de lama, piche e cinzas)
-            case DEMON -> tile.getMovementCost();
+            case DEMON -> tile.getEffectiveType() == TerrainType.LAVA ? 1 : tile.getMovementCost();
             // Morcego voa rente ao solo: reduz penalidades pela metade com arredondamento superior mínimo de 1
             case BAT -> tile.getMovementCost() > 1 ? Math.max(1, (tile.getMovementCost() + 1) / 2) : 1;
             // Espírito flutua acima da superfície, avaliando qualquer piso caminhável com custo uniforme 1
             case GHOST -> 1;
         };
+    }
+
+    /**
+     * Indica se este arquétipo pode ocupar a célula. Todos pisam em chão transitável; só o Demônio (incluindo o
+     * chefe) também anda sobre a lava, sem sofrer dano nem lentidão. Paredes, água e portões fechados bloqueiam todos.
+     *
+     * @param tile Célula avaliada.
+     * @return {@code true} se o arquétipo consegue ocupar a célula.
+     */
+    public boolean canWalkOn(Tile tile) {
+        return tile.isWalkable() || (this == DEMON && tile.getEffectiveType() == TerrainType.LAVA);
     }
 
     /**
@@ -101,7 +113,8 @@ public enum EnemyArchetype {
      */
     public double calculateSpeedFactor(Tile tile) {
         return switch (this) {
-            case DEMON -> tile.getSpeedMultiplier();
+            // Demônios são feitos de fogo: a lava não os atrasa
+            case DEMON -> tile.getEffectiveType() == TerrainType.LAVA ? 1.0 : tile.getSpeedMultiplier();
             // O voo do Morcego atenua lentidões em 50% (multiplicador * 1.5), sem ultrapassar 1.0 em terrenos penalizados
             case BAT -> tile.getSpeedMultiplier() < 1.0
                     ? Math.min(1.0, tile.getSpeedMultiplier() * 1.5)

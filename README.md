@@ -1,62 +1,448 @@
-# 🗡️ Project Fade to Black — Motor de Simulação, IA Heurística e Físicas 2D
+# 🗡️ Project Fade to Black — Motor de Simulação, IA Clássica e Físicas 2D
 
-> Um simulador de Action RPG 2D top-down desenvolvido integralmente em **Java 17 e JavaFX**. O sistema implementa navegação autônoma multi-agentes baseada em **Busca Heurística Informada ($A^*$)**, modelagem de grafos com pesos variáveis de terreno, perturbações dinâmicas de cenário (portões mecânicos e pontes móveis), topologia multi-biomas interligada por portais e **telemetria em tempo real sobre a cabeça das entidades** para diagnóstico algorítmico contínuo.
+> Um Action RPG 2D top-down desenvolvido em **Java 17 e JavaFX**, cujo núcleo é um sistema de **inteligência artificial clássica para agentes autônomos**: busca heurística informada (**A\***) com custos de terreno por criatura, **máquinas de estados finitos** táticas, **percepção por raio de detecção com histerese**, **linha de visão**, **replanejamento reativo** diante de portões e pontes que mudam em tempo de execução, *steering* direto para o espectro e **chefe com fases de comportamento**. Tudo roda em tempo real sobre três biomas de 40 × 30 tiles interligados por portais.
+>
+> **Sobre o tipo de IA:** o projeto usa IA simbólica e determinística (busca, regras e estados). **Não há aprendizado de máquina**: todo comportamento é explicável e depurável, e cada decisão pode ser rastreada até uma regra no código.
 
 ---
 
 ## 📑 Sumário
 
 1. [Visão Geral e Demonstração Visual](#-visão-geral-e-demonstração-visual)
-2. [Arquitetura de Software e Game Loop](#-arquitetura-de-software-e-game-loop)
-3. [Representação Espacial do Ambiente (TileMap e Colisões AABB)](#-representação-espacial-do-ambiente-tilemap-e-colisões-aabb)
+2. [Mapa das Técnicas de IA](#-mapa-das-técnicas-de-ia)
+3. [Ciclo de Percepção, Decisão e Ação](#-ciclo-de-percepção-decisão-e-ação)
 4. [Algoritmo de Busca Heurística A* (A-Star)](#-algoritmo-de-busca-heurística-a-a-star)
-5. [Sistema Multi-Agentes e Arquétipos Autônomos](#-sistema-multi-agentes-e-arquétipos-autônomos)
-6. [Física de Terrenos e Modificadores de Deslocamento](#-física-de-terrenos-e-modificadores-de-deslocamento)
-7. [Obstáculos Dinâmicos e Perturbações em Tempo de Execução](#-obstáculos-dinâmicos-e-perturbações-em-tempo-de-execução)
-8. [Topologia de Biomas e Portais Dimensionais](#-topologia-de-biomas-e-portais-dimensionais)
-9. [Painel de Telemetria em Tempo Real (Overhead HUD)](#-painel-de-telemetria-em-tempo-real-overhead-hud)
-10. [Controles Operacionais e Instruções de Execução](#-controles-operacionais-e-instruções-de-execução)
-11. [Deploy na Web via Docker, Portainer e NGINX UI](#-deploy-na-web-via-docker-portainer-e-nginx-ui)
+5. [Agentes Heterogêneos: Strategy sobre o Mesmo A*](#-agentes-heterogêneos-strategy-sobre-o-mesmo-a)
+6. [Máquinas de Estados Finitos por Arquétipo](#-máquinas-de-estados-finitos-por-arquétipo)
+7. [Percepção: Raio de Detecção, Histerese e Linha de Visão](#-percepção-raio-de-detecção-histerese-e-linha-de-visão)
+8. [Replanejamento Reativo em Ambiente Dinâmico](#-replanejamento-reativo-em-ambiente-dinâmico)
+9. [Espírito: Steering Direto em vez de Grafo](#-espírito-steering-direto-em-vez-de-grafo)
+10. [Chefe Final: Comportamento em Fases](#-chefe-final-comportamento-em-fases)
+11. [Ambiente como Grafo: TileMap, Terrenos e Colisões](#-ambiente-como-grafo-tilemap-terrenos-e-colisões)
+12. [Topologia de Biomas e Portais](#-topologia-de-biomas-e-portais)
+13. [Observabilidade da IA](#-observabilidade-da-ia)
+14. [Limitações Conhecidas e Melhorias Futuras](#-limitações-conhecidas-e-melhorias-futuras)
+15. [Arquitetura de Software e Game Loop](#-arquitetura-de-software-e-game-loop)
+16. [Controles Operacionais e Instruções de Execução](#-controles-operacionais-e-instruções-de-execução)
+17. [Deploy na Web via Docker, Portainer e NGINX UI](#-deploy-na-web-via-docker-portainer-e-nginx-ui)
 
 ---
 
 ## 📸 Visão Geral e Demonstração Visual
 
-Todas as imagens abaixo foram capturadas diretamente do motor gráfico em execução, demonstrando a convergência dos algoritmos de busca, os diferentes biomas e a instrumentação matemática ativa.
+As imagens abaixo foram capturadas do motor gráfico em execução e mostram a IA trabalhando em cada bioma.
 
-### 1. Masmorra Sombria — Perseguição Multi-Agente em Malha com Piche
-Demonstração dos três agentes autônomos perseguindo simultaneamente o jogador. O algoritmo de busca contorna automaticamente o portão central trancado pelo corredor lateral aberto e pondera o alto custo das poças de piche negro.
+
+### 1. Floresta Corrompida — Rios, Pontes Levadiças e Pântano
+O rio divide o mapa. Com a ponte norte abaixada (*ABERTO*) os agentes passam; com a ponte sul erguida (*FECHADO*) a travessia some do grafo e o A* é obrigado a recalcular o trajeto.
+![Floresta Corrompida - Pontes e Terrenos](docs/screenshots/2_floresta_corrompida_pontes.png)
+---
+
+### 2. Masmorra Sombria — Perseguição Multi-Agente
+Três agentes autônomos perseguem o Paladino ao mesmo tempo. Cada um calcula sua própria rota com o A*: o portão central trancado é contornado pelo corredor lateral aberto, e as poças de piche (custo alto) são evitadas sempre que existe alternativa.
 ![Masmorra Sombria - Busca A* Multi-Agente](docs/screenshots/1_masmorra_sombras_astar.png)
 
----
 
-### 2. Floresta Corrompida — Rios, Pontes Levadiças e Pântano
-O rio divide a topologia do mapa. A ponte levadiça norte está abaixada (*ABERTO*), permitindo a passagem dos agentes, enquanto a ponte sul erguida (*FECHADO*) atua como barreira intransponível, obrigando o A* a recalcular o trajeto. O Demônio tem sua velocidade severamente reduzida ao atravessar o piche.
-![Floresta Corrompida - Pontes e Terrenos](docs/screenshots/2_floresta_corrompida_pontes.png)
 
 ---
 
-### 3. Terras do Fogo — Rios de Lava, Obsidiana Polida e Cinzas Densas
-Mapa de 40 x 30 tiles (como a Masmorra e a Floresta). O jogador experimenta a física de baixa tração sobre placas de obsidiana polida (*deslizamento inercial a 135% de velocidade*), contrastando com os campos de cinzas que impõem 65% de penalidade motora. Um rio de lava atravessa a área e só pode ser cruzado por pontes levadiças alternadas. No canto sudeste, junto ao portal de saída, o **Senhor do Fogo** (chefe final) dispara leques de Bolas de Fogo e fica ainda mais perigoso quando metade da vida acaba; derrotá-lo leva à tela de vitória.
+### 3. Terras do Fogo — Lava, Obsidiana, Cinzas e o Chefe Final
+Mapa de 40 × 30 tiles. Aqui as regras de passagem **diferem por criatura**: o Demônio (e o chefe) anda sobre a lava como se fosse chão, enquanto Morcegos e Espíritos a evitam. Junto ao portal de saída, o **Senhor do Fogo** dispara leques de Bolas de Fogo e entra em fúria abaixo de 50% de vida.
 ![Terras do Fogo - Obsidiana, Cinzas e Rios de Lava](docs/screenshots/3_terras_do_fogo.png)
 
 ---
 
-### 4. Obstáculos Dinâmicos — Reatividade de Rotas em Portões e Pontes
-Demonstração de perturbação dinâmica do grafo: com pontes e portões simultaneamente fechados, os agentes reconhecem em tempo real a ausência de conectividade (*Passos: 0 / Rota Inexistente*), retomando o deslocamento no instante exato da reabertura mecânica.
-![Obstáculos Dinâmicos e Reatividade](docs/screenshots/4_obstaculos_dinamicos_portas_pontes.png)
+
+## 🧠 Mapa das Técnicas de IA
+
+Resumo de tudo que o jogo usa e onde está no código:
+
+| # | Técnica | Para que serve no jogo | Onde está |
+| :-: | :--- | :--- | :--- |
+| 1 | **Busca informada A\*** em grafo ponderado de grade 4-conexa | Rota de menor custo até o Paladino, ou de volta ao ponto de origem | `ai/AStarPathfinder`, `ai/Node` |
+| 2 | **Heurística de Manhattan** (admissível e consistente) | Estimar o custo restante e podar a busca | `AStarPathfinder.calculateManhattanDistance` |
+| 3 | **Fila de prioridade + conjunto fechado** com desempate por $H$ | Expandir primeiro o nó mais promissor; evitar reexplorar | `PriorityQueue<Node>`, `HashSet<Node>`, `Node.compareTo` |
+| 4 | **Padrão Strategy** (`TerrainCostModifier` + `Predicate<Tile>`) | Um único A*, três "personalidades" de custo e de passagem | `AStarPathfinder`, `EnemyArchetype` |
+| 5 | **Agentes heterogêneos** | Demônio, Morcego e Espírito percebem o mesmo mapa de formas diferentes | `EnemyArchetype.modifyTerrainCost`, `canWalkOn` |
+| 6 | **Máquina de estados finitos (FSM)** | Decidir entre vigiar, perseguir, conjurar, dar bote, retornar | `Enemy.update` |
+| 7 | **Percepção por raio de detecção com histerese** | Inimigos só reagem quando o Paladino chega perto e desistem se ele foge | `Enemy.updateAggro` |
+| 8 | **Linha de visão** (amostragem de raio a cada 8 px) | Só atirar quando há visada livre | `Enemy.hasLineOfSight` |
+| 9 | **Replanejamento periódico + reativo** (lookahead de 3 nós) | Reagir a portões e pontes sem recalcular a cada quadro | `Enemy.isCurrentPathBlocked`, `GameWorld` |
+| 10 | **Seguimento de trajetória** (*waypoint steering*) | Converter nós discretos em movimento contínuo | `Enemy.followPath` |
+| 11 | **Steering direto** (*seek* sem grafo) | O Espírito voa em linha reta, atravessando paredes | `Enemy.floatTowards` |
+| 12 | **Tratamento de alvo inalcançável** (busca em anéis) | Paladino na lava: perseguir até a margem mais próxima | `Enemy.nearestWalkableCell` |
+| 13 | **Controle tático de ataque** (recarga, aviso, leque) | Bola de Fogo com tempo de conjuração e dispersão angular | `Enemy.launchFireball` |
+| 14 | **Comportamento em fases** | Chefe fica mais rápido e agressivo abaixo de 50% de vida | `Enemy.isEnraged` |
+| 15 | **Instrumentação algorítmica** | Latência, nós explorados, $G$, $H$ e passos de cada busca | getters de `Enemy` e `AStarPathfinder` |
 
 ---
 
-### 5. Telemetria e Diagnóstico dos Algoritmos de IA sobre a Cabeça
-Visão ampliada dos painéis flutuantes de diagnóstico (*Overhead HUD*). O sistema expõe a equação de custo $F = G + H$, a latência em microssegundos/milissegundos, nós explorados na fila de prioridade, contagem de waypoints e modificadores físicos de velocidade.
-![Telemetria de IA em Tempo Real](docs/screenshots/5_telemetria_metricas_ia.png)
+## 🔄 Ciclo de Percepção, Decisão e Ação
+
+Cada inimigo executa o mesmo ciclo a cada quadro (`Enemy.update`): **perceber → decidir → agir**.
+
+```mermaid
+flowchart TD
+    A["update(Δt)"] --> B["PERCEPÇÃO: distância ao Paladino e estado de alerta"]
+    B --> C{"Em alerta?"}
+    C -- Não --> D["Meta = ponto de origem<br/>VIGIANDO ou RETORNANDO"]
+    C -- Sim --> E["Meta = posição do Paladino"]
+    D --> F["DECISÃO (FSM): escolhe estado, velocidade e ataque"]
+    E --> F
+    F --> G{"É o Espírito?"}
+    G -- Sim --> H["AÇÃO: voo direto até a meta"]
+    G -- Não --> I{"Rota bloqueada nos próximos 3 nós<br/>ou timer do arquétipo expirou?"}
+    I -- Sim --> J["Replaneja com A* usando custos do arquétipo"]
+    I -- Não --> K["Mantém a rota atual"]
+    J --> L["AÇÃO: segue os waypoints"]
+    K --> L
+```
+
+---
+
+## ⭐ Algoritmo de Busca Heurística A* (A-Star)
+
+O **A\*** encontra o caminho de custo mínimo entre a posição do agente e o destino, equilibrando a distância já percorrida com a estimativa do que falta:
+
+$$\mathbf{F(n) = G(n) + H(n)}$$
+
+* **$G(n)$ — Custo real acumulado:** soma dos custos de travessia dos terrenos visitados:
+  $$G(vizinho) = G(atual) + C_{terreno}(vizinho)$$
+* **$H(n)$ — Heurística:** como o movimento é ortogonal (N, S, L, O), usa-se a **distância de Manhattan**:
+  $$H(n) = |col_n - col_{alvo}| + |row_n - row_{alvo}|$$
+* **$F(n)$ — Prioridade:** decide qual nó da fronteira é expandido primeiro. Em empate de $F$, vence o menor $H$ (mais perto do objetivo), reduzindo expansões laterais inúteis.
+
+```mermaid
+flowchart TD
+    Start([Início da Busca]) --> Guards{"Origem e alvo válidos<br/>e alvo transitável?"}
+    Guards -- Não --> NoPath([Retorna lista vazia])
+    Guards -- Sim --> OpenInit[Insere nó inicial no OpenSet com G=0 e F=H]
+    OpenInit --> LoopCheck{OpenSet vazio?}
+    LoopCheck -- Sim --> NoPath2([Destino inacessível: lista vazia])
+    LoopCheck -- Não --> PopMin[Extrai nó com menor F da PriorityQueue]
+    PopMin --> AddClosed[Insere nó no ClosedSet]
+    AddClosed --> GoalCheck{Nó == Alvo?}
+    GoalCheck -- Sim --> Retrace[Reconstrói rota de trás para frente via Parent]
+    Retrace --> End([Retorna lista ordenada de waypoints])
+    GoalCheck -- Não --> ForNeighbors[Para cada vizinho: Norte, Sul, Leste, Oeste]
+    ForNeighbors --> ValidCheck{"Vizinho no ClosedSet<br/>ou não passável para este agente?"}
+    ValidCheck -- Sim --> Discard[Ignora vizinho]
+    ValidCheck -- Não --> CalcG["Calcula G tentativo = G atual + custo do terreno<br/>(já ponderado pelo arquétipo, mínimo 1)"]
+    CalcG --> BetterCheck{Nó novo na fronteira?}
+    BetterCheck -- Sim --> UpdateNode[Define G, H Manhattan e Parent; insere no OpenSet]
+    BetterCheck -- Não --> Discard
+    UpdateNode --> LoopCheck
+    Discard --> LoopCheck
+```
+
+### Garantias Teóricas
+1. **Admissibilidade ($h(n) \le h^*(n)$):** como todo passo custa pelo menos 1 (o código força `stepCost >= 1`), Manhattan nunca superestima o custo real.
+2. **Consistência:** $h(n) \le c(n, n') + h(n')$ vale para a grade 4-conexa com custos inteiros $\ge 1$, então um nó fechado já teve sua rota ótima descoberta.
+3. **Conectividade 4-way de propósito:** além de combinar com a métrica de Manhattan, impede que o agente "corte quinas" e fique preso em diagonais coladas a paredes.
+
+> Veja em [Limitações Conhecidas](#-limitações-conhecidas-e-melhorias-futuras) uma ressalva sobre a atualização de $G$ em nós que já estão na fronteira.
+
+### Estruturas de Dados
+- **`openSet`:** `java.util.PriorityQueue<Node>` ordenada por `Node.compareTo` ($F$, depois $H$); extração em $O(\log V)$.
+- **`closedSet`:** `java.util.HashSet<Node>`, com `equals()`/`hashCode()` definidos só pelas coordenadas $(col, row)$; pertinência em $O(1)$ médio.
+- **Retorno:** lista ordenada de `Node` (origem excluída). Lista **vazia** significa "sem rota" (alvo bloqueado, fora do mapa ou grafo desconexo).
+
+---
+
+## 🎭 Agentes Heterogêneos: Strategy sobre o Mesmo A*
+
+Em vez de três algoritmos, o jogo tem **um único A\*** parametrizado por duas estratégias injetadas a cada busca:
+
+```java
+pathfinder.findPath(startCol, startRow, targetCol, targetRow,
+        tile -> archetype.modifyTerrainCost(tile),   // TerrainCostModifier: quanto custa pisar aqui
+        archetype::canWalkOn);                        // Predicate<Tile>: este agente pode pisar aqui?
+```
+
+- **`TerrainCostModifier`** muda o **peso** das arestas ($G$).
+- **`Predicate<Tile>`** muda a **existência** das arestas (quais células são passáveis).
+
+Com isso, o mesmo mapa vira **três grafos diferentes**, e as rotas divergem naturalmente:
+
+```mermaid
+classDiagram
+    direction LR
+    class EnemyArchetype {
+        <<enumeration>>
+        DEMON
+        BAT
+        GHOST
+        +modifyTerrainCost(Tile) int
+        +canWalkOn(Tile) boolean
+        +calculateSpeedFactor(Tile) double
+        +canPhaseThroughWalls() boolean
+        +canShootFireballs() boolean
+    }
+    class AStarPathfinder {
+        +findPath(..., TerrainCostModifier, Predicate~Tile~) List~Node~
+    }
+    class Enemy {
+        -EnemyArchetype archetype
+        -AStarPathfinder pathfinder
+        -List~Node~ currentPath
+        +update(double dt, double targetX, double targetY)
+        +recalculatePath(double targetX, double targetY)
+    }
+    Enemy --> EnemyArchetype : parametrizado por
+    Enemy --> AStarPathfinder : possui um motor próprio
+```
+
+| Arquétipo | Papel | Vel. base | Custo no A* | Passagem | Comportamento tático |
+| :--- | :--- | :---: | :--- | :--- | :--- |
+| **Demônio** *(Bruiser)* | Terrestre pesado | $95\text{ px/s}$ | Custo integral do terreno ($1.0\times$); **lava custa 1** | Anda **sobre a lava** sem lentidão nem dano | **Fúria melee** (+30% de velocidade) a menos de $160\text{ px}$; **Bola de Fogo** com visada livre entre $90$ e $340\text{ px}$ |
+| **Morcego** *(Predador alado)* | Aéreo ágil | $250\text{ px/s}$ | Atenua penalidades pela metade: $C_{ef} = \max(1, \lfloor (C+1)/2 \rfloor)$ | Evita lava | Replaneja a cada $0.18\text{s}$; **bote rasante** ($\times 1.5$ por $0.4\text{s}$) a menos de $120\text{ px}$ |
+| **Espírito** *(Espectro)* | Incorpóreo | $105\text{ px/s}$ | Não usa A* | Atravessa paredes, portões e pontes fechadas | **Seek** em linha reta até o Paladino (veja [Espírito](#-espírito-steering-direto-em-vez-de-grafo)) |
+
+O Paladino corre a $200\text{ px/s}$, então o Morcego é o único mais rápido que ele.
+
+> **Planejamento ≠ execução.** O custo $G$ do A* e a velocidade física são desacoplados, mas coerentes: `modifyTerrainCost` alimenta a busca e `calculateSpeedFactor` alimenta o movimento, de modo que o agente não planeja por um terreno que o atrasaria de um jeito diferente do que a busca presumiu.
+
+---
+
+## 🚦 Máquinas de Estados Finitos por Arquétipo
+
+O comportamento tático de cada criatura é uma **FSM** dentro de `Enemy.update`. O estado atual é exposto em `getAiState()`.
+
+### Demônio
+
+```mermaid
+stateDiagram-v2
+    state "FÚRIA MELEE" as FURIA
+    state "CONJURANDO FOGO" as CONJURA
+
+    [*] --> VIGIANDO
+    VIGIANDO --> PERSEGUINDO : Paladino a ≤ 280 px ou Demônio ferido
+    PERSEGUINDO --> FURIA : distância < 160 px
+    FURIA --> PERSEGUINDO : distância ≥ 160 px
+    PERSEGUINDO --> CONJURA : recarga pronta, 90–340 px e linha de visão livre
+    FURIA --> CONJURA : recarga pronta, ≥ 90 px e linha de visão livre
+    CONJURA --> PERSEGUINDO : bola lançada após 0,55 s
+    PERSEGUINDO --> RETORNANDO : Paladino além de 1,6 × alcance
+    FURIA --> RETORNANDO : Paladino além de 1,6 × alcance
+    RETORNANDO --> PERSEGUINDO : Paladino volta ao alcance
+    RETORNANDO --> VIGIANDO : chegou ao ponto de origem
+```
+
+Durante `CONJURANDO FOGO` o Demônio **para e olha para o Paladino** por $0.55\text{s}$: é um aviso proposital (*telegraph*) que dá tempo de reação. A bola sai mirada no centro do Paladino no instante do disparo (sem predição de movimento), voa a $230\text{ px/s}$ e causa $15$ de dano, o que permite desviar. Recarga de $2.8\text{s}$.
+
+### Morcego
+
+```mermaid
+stateDiagram-v2
+    state "ECO-CAÇADA" as ECO
+    state "BOTE RASANTE" as BOTE
+
+    [*] --> VIGIANDO
+    VIGIANDO --> ECO : Paladino a ≤ 360 px ou Morcego ferido
+    ECO --> BOTE : distância < 120 px e recarga pronta
+    BOTE --> ECO : após 0,4 s (recarga de 2,2 s)
+    ECO --> RETORNANDO : Paladino além de 1,6 × alcance
+    RETORNANDO --> ECO : Paladino volta ao alcance
+    RETORNANDO --> VIGIANDO : chegou ao ponto de origem
+```
+
+### Espírito
+
+```mermaid
+stateDiagram-v2
+    state "ATRAVESSANDO PAREDE" as FASE
+
+    [*] --> VIGIANDO
+    VIGIANDO --> FLUTUANDO : Paladino a ≤ 320 px ou Espírito ferido
+    FLUTUANDO --> FASE : centro entra em tile intransponível
+    FASE --> FLUTUANDO : volta a tile transitável
+    FLUTUANDO --> RETORNANDO : Paladino além de 1,6 × alcance
+    RETORNANDO --> VIGIANDO : chegou ao ponto de origem
+```
+
+---
+
+## 👁️ Percepção: Raio de Detecção, Histerese e Linha de Visão
+
+### Raio de detecção com histerese
+Sem percepção, todos os inimigos de um mapa com 13 a 16 criaturas correriam atrás do Paladino desde o primeiro quadro. Por isso cada um **vigia o ponto onde nasceu** e só reage ao entrar no alcance (ou ao ser ferido):
+
+| Arquétipo | Alcance de detecção |
+| :--- | :---: |
+| Demônio | $280\text{ px}$ |
+| Espírito | $320\text{ px}$ |
+| Morcego | $360\text{ px}$ |
+| Senhor do Fogo (chefe) | $420\text{ px}$ |
+
+A transição usa **histerese**: entra em alerta a $\le$ alcance, mas só desiste quando o Paladino passa de $\text{alcance} \times 1.6$ (`LEASH_FACTOR`). Isso evita que o inimigo "pisque" entre perseguir e voltar quando o jogador anda na borda do raio. Ao desistir, ele usa o próprio A* para **retornar ao ponto de origem** (`RETORNANDO`) e volta a `VIGIANDO`.
+
+Atacar um inimigo o **provoca** (`provoked = true`), alertando-o mesmo fora do raio.
+
+### Linha de visão
+Antes de conjurar, o Demônio verifica se há visada livre: o segmento entre os centros dos dois é amostrado **a cada 8 px**, e a conjuração é cancelada se alguma célula bloquear projéteis (`Tile.blocksProjectiles()`: paredes, portões e pontes fechadas). A lava não bloqueia projéteis, então um Demônio dentro dela também consegue atirar.
+
+---
+
+## 🔁 Replanejamento Reativo em Ambiente Dinâmico
+
+O mundo tem **portões de ferro, portas deslizantes e pontes levadiças** que abrem e fecham sozinhos (ou pela tecla `ESPAÇO`), mudando a conectividade do grafo no meio da perseguição.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Fechado
+    Fechado --> Abrindo : Temporizador expira ou tecla [ESPAÇO]
+    Abrindo --> Aberto : Transição gráfica atinge 1.0
+    Aberto --> Fechando : Temporizador expira ou tecla [ESPAÇO]
+    Fechando --> Fechado : Transição gráfica atinge 0.0
+
+    state Aberto {
+        [*] --> OverrideWalkable : dynamicOverride = BRIDGE_PLANK ou null
+        OverrideWalkable --> AStarNotice : Notifica agentes de IA (recalcular rota)
+    }
+
+    state Fechado {
+        [*] --> OverrideBlocked : dynamicOverride = GATE_BARRIER ou null
+        OverrideBlocked --> AStarInvalidate : Invalida nós ativos
+    }
+```
+
+A IA combina **três gatilhos de replanejamento**, evitando tanto agentes cegos quanto picos de CPU:
+
+1. **Periódico (escalonado por arquétipo):** o A* roda a cada $0.35\text{s}$ (Demônio), $0.18\text{s}$ (Morcego) ou $0.32\text{s}$ (Espírito, que não usa A*). Isso distribui a carga de busca e modela o **tempo de reação** de cada criatura.
+2. **Reativo por *lookahead*:** a cada quadro o agente inspeciona os **próximos 3 waypoints**; se algum virou intransponível (portão fechou à frente), recalcula **no mesmo quadro**, sem esperar o timer.
+3. **Por notificação do mundo:** quando `TileMap.update` informa que um obstáculo mudou de estado, o `GameWorld` chama `requestReplan()` em todos os inimigos, que replanejam já no próximo `update`, com o destino correto (Paladino ou ponto de origem).
+
+**Casos-limite tratados:**
+- **Rota inexistente:** se os obstáculos desconectam o grafo, o A* devolve lista vazia e o agente simplesmente espera, retomando assim que algo reabre.
+- **Alvo na lava:** o A* rejeita destino intransponível, então para Morcegos (que não pisam na lava) o agente persegue até a **margem mais próxima**, achada por busca em anéis de raio crescente (até 6 células) em `nearestWalkableCell`.
+- **Ninguém fica preso:** quando um portão ou ponte fecha sobre alguém, `GameWorld.ejectTrappedEntities` move o Paladino e os monstros afetados para o ponto livre mais próximo (Espíritos, que atravessam paredes, não são movidos).
+
+---
+
+## 👻 Espírito: Steering Direto em vez de Grafo
+
+O Espírito é a prova de que **nem todo agente precisa de busca**. Ele ignora o `TileMap` como grafo e usa um comportamento de **seek**: a cada quadro calcula o vetor até a meta e avança em linha reta, limitado ao tamanho da área de jogo.
+
+$$\vec{p}_{t+\Delta t} = \vec{p}_t + \hat{d} \cdot \min(v \cdot \Delta t,\ \lVert \vec{d} \rVert), \qquad \hat{d} = \frac{\vec{meta} - \vec{p}_t}{\lVert \vec{meta} - \vec{p}_t \rVert}$$
+
+Isso cria uma ameaça **qualitativamente diferente** dos agentes por A*: não adianta fechar um portão contra ele. O contraponto está no combate: o Raio de Luz some ao bater em parede, então um Espírito dentro dela só pode ser atingido no corpo a corpo. O jogo fica interessante justamente por **misturar duas estratégias de navegação** (planejamento por grafo e controle reativo).
+
+---
+
+## 👑 Chefe Final: Comportamento em Fases
+
+O **Senhor do Fogo** (`Enemy.createBoss`) reutiliza a IA do Demônio (mesmo A*, mesma FSM, mesma lava pisável) com parâmetros de uma **máquina de fases** acionada pela vida restante:
+
+| Parâmetro | Fase 1 (> 50% de vida) | Fase 2 — **Fúria** (≤ 50%) |
+| :--- | :---: | :---: |
+| Velocidade | $1.12\times$ a do Demônio | $1.30\times$ |
+| Conjuração (aviso) | $0.65\text{s}$ | $0.45\text{s}$ |
+| Recarga entre ataques | $2.2\text{s}$ | $1.5\text{s}$ |
+| Bolas de Fogo por ataque | 3 (leque) | 5 (leque) |
+| Alcance máximo do ataque | $420\text{ px}$ | $420\text{ px}$ |
+
+O leque é gerado **rotacionando o vetor de mira** em passos de $0.30\text{ rad}$ centrados no Paladino:
+
+$$\theta_i = \left(i - \frac{n-1}{2}\right) \cdot 0.30, \qquad \vec{d}_i = R(\theta_i)\,\vec{d}$$
+
+Dessa forma o jogador aprende a ler o aviso, escolher o intervalo entre as bolas e a fase de fúria sobe a pressão sem mudar as regras. O chefe tem $500$ de vida, $56\text{ px}$ de lado e acorda quando o Paladino chega a $420\text{ px}$.
+
+---
+
+## 🗺️ Ambiente como Grafo: TileMap, Terrenos e Colisões
+
+O mundo é uma **matriz de células de $40 \times 40\text{ px}$**. Cada bioma tem **$40 \times 30$ tiles** ($1600 \times 1200\text{ px}$); a tela mostra $20 \times 15$ tiles e uma câmera acompanha o Paladino. A mesma matriz cumpre três papéis:
+
+1. **Camada de renderização:** texturas e detalhes de pixel art.
+2. **Camada física:** define o que é transitável ou sólido.
+3. **Grafo de navegação:** cada célula é um nó; os 4 vizinhos ortogonais são as arestas; o terreno de destino dá o peso da aresta.
+
+### Custo de busca × velocidade física por terreno
+
+O motor separa o **custo para a IA** da **velocidade real**:
+
+$$\text{Velocidade Efetiva} = \text{Velocidade Base} \times \mu_{terreno}$$
+
+| Terreno | Identificador | Custo $G$ no A* | Multiplicador $\mu$ | Efeito |
+| :--- | :---: | :---: | :---: | :--- |
+| **Pedra / Grama / Basalto** | `STONE_FLOOR` / `GRASS` / `BASALT_FLOOR` | **1** | $1.00\times$ | Atrito nominal. |
+| **Lamaçal Denso** | `MUD` | **2** | $0.50\times$ | Redução moderada de velocidade. |
+| **Piche Viscoso** | `TAR` | **4** | $0.25\times$ | Atolamento extremo; a IA tende a contornar. |
+| **Cinzas Vulcânicas** | `ASH` | **3** | $0.35\times$ | Resistência densa; induz desvios. |
+| **Obsidiana Polida** | `OBSIDIAN` | **1** | $1.35\times$ | Superfície lisa com derrapagem inercial. |
+| **Muralhas / Água** | `WALL` / `WATER` | $\infty$ | $0.00\times$ | Intransponível (`walkable = false`). |
+| **Lava** | `LAVA` | $\infty$ (A* genérico) | $0.60\times$ (Paladino) | Bloqueada para Morcegos e Espíritos; o Paladino pisa a $60\%$ e perde $15$ de vida/s; **Demônios pisam sem lentidão e sem dano (custo 1)**. |
+
+Como os custos são pesos inteiros, o A* **prefere um desvio longo por chão firme a um trecho curto de piche** quando isso compensa. É isso que faz o Demônio contornar poças e o Morcego (que atenua a penalidade) cortar caminho por lama.
+
+### Colisão AABB desacoplada por eixos
+A caixa delimitadora de uma entidade de largura $W$ e altura $H$ é testada contra a matriz em 4 vértices:
+
+$$(\lfloor x / S \rfloor, \lfloor y / S \rfloor),\ (\lfloor (x + W - \epsilon) / S \rfloor, \lfloor y / S \rfloor),\ (\lfloor x / S \rfloor, \lfloor (y + H - \epsilon) / S \rfloor),\ (\lfloor (x + W - \epsilon) / S \rfloor, \lfloor (y + H - \epsilon) / S \rfloor)$$
+
+com $S = 40$ e $\epsilon = 0.01$. O teste é feito **separadamente em $Y$ e em $X$**, permitindo deslizar nas paredes em movimentos diagonais.
+
+### Inércia na obsidiana (física do Paladino)
+$$\mathbf{v}_{t + \Delta t} = (\mathbf{v}_t + \mathbf{a}_{input} \cdot \Delta t) \cdot \mu_{atrito}^{\Delta t \cdot 60}, \quad \mu_{atrito} = 0.94,\ \mathbf{a}_{input} = 600\text{ px/s}^2$$
+
+---
+
+## 🌀 Topologia de Biomas e Portais
+
+Três biomas formam um anel, e a IA tem composição própria em cada um:
+
+```mermaid
+flowchart LR
+    Forest["🌲 Floresta Corrompida<br/>• 13 inimigos<br/>• Rio e pontes levadiças<br/>• Lamaçais e piche"]
+    Dungeon["🏰 Masmorra Sombria<br/>• 16 inimigos<br/>• 9 salas, 5 portões/portas<br/>• Piche e pilares"]
+    Lava["🌋 Terras do Fogo<br/>• 15 inimigos + chefe<br/>• Rios de lava e pontes<br/>• Obsidiana e cinzas"]
+
+    Forest <-->|Portal| Dungeon
+    Dungeon <-->|Portal| Lava
+    Lava <-->|Portal| Forest
+```
+
+A jornada começa na **Floresta**, segue para a **Masmorra** e termina nas **Terras do Fogo**, onde o chefe guarda o portal de saída. Ao cruzar um portal (com *cooldown* de $1.5\text{s}$ para evitar vai-e-vem), o novo mapa é instanciado, cada inimigo recebe seu próprio `AStarPathfinder` ligado ao novo `TileMap` e a **dificuldade sobe por posicionamento**: a sala inicial é quase vazia e a densidade cresce em direção às salas centrais e ao portal.
+
+---
+
+## 📊 Observabilidade da IA
+
+Cada agente **mede suas próprias buscas** (`System.nanoTime()`), e esses números ficam disponíveis por getters em `Enemy` e `AStarPathfinder`:
+
+| Métrica | O que mede |
+| :--- | :--- |
+| `astarLatencyMs` | Tempo gasto em `findPath()` na última busca, em ms. |
+| `nodesExplored` | Nós retirados da fila de prioridade (custo do espaço de busca). |
+| `pathCost` ($G$) | Custo real da rota encontrada. |
+| `heuristicDistance` ($H$) | Estimativa de Manhattan no início da busca. |
+| `stepsRemaining` | Waypoints ainda pendentes. |
+| `aiState` | Estado atual da FSM (`VIGIANDO`, `PERSEGUINDO`, `FÚRIA MELEE`, `CONJURANDO FOGO`, `ECO-CAÇADA`, `BOTE RASANTE`, `FLUTUANDO`, `RETORNANDO`…). |
+| `currentSpeed`, `currentSlowPercent`, `currentTerrainName` | Velocidade real, lentidão e terreno sob os pés. |
+
+Na versão atual, os cartões de telemetria sobre a cabeça dos monstros e as linhas de rota A* foram **removidos da tela** para deixar a interface mais limpa; as métricas continuam sendo calculadas. A barra superior mostra **FPS, $\Delta t$ e o número de agentes de IA ativos**, e a tecla **`H`** alterna o nível de detalhe da HUD. A barra de vida do chefe aparece enquanto ele persegue o Paladino.
+
+Para estudar o algoritmo, os getters acima são o ponto de partida; religar um painel por inimigo basta ler esses valores no `Renderer`.
+
+---
+
+## ⚠️ Limitações Conhecidas e Melhorias Futuras
+
+Registro honesto do que a IA **não** faz ou faz de forma simplificada:
+
+- **Sem aprendizado de máquina.** É IA clássica: regras, estados e busca. O comportamento é igual a cada partida, a menos de diferenças de posição e de tempo.
+- **Atualização de $G$ na fronteira.** Os vizinhos são criados como novos objetos `Node`; se uma célula já está no `openSet`, o custo descoberto depois **não substitui** o primeiro (não há *decrease-key*). Em terrenos de custo variável isso pode, em casos raros, produzir uma rota válida porém não estritamente ótima, o que enfraquece na prática a garantia de otimalidade teórica do A*. A correção é manter um mapa `gScore` (`Map<Node, Integer>`) e reinserir o nó quando um caminho mais barato for achado.
+- **`openSet.contains` é $O(n)$** em `PriorityQueue`; o mesmo mapa `gScore` resolveria em $O(1)$.
+- **Mira sem predição.** A Bola de Fogo é mirada na posição do Paladino no instante do disparo, e o aviso de $0.55\text{s}$ é o que a torna evitável.
+- **Sem coordenação entre agentes.** Cada inimigo decide sozinho; não há flanqueio, formação ou separação entre criaturas.
+- **Alvo e origem são células discretas.** Rotas partem do tile sob o centro do agente e chegam ao tile do Paladino.
+- **Possíveis evoluções:** *Jump Point Search* ou *Theta\** para rotas mais diretas, mapa de influência/perigo, predição de movimento na mira, comportamento de grupo (*boids*) e árvores de comportamento no lugar das FSMs.
 
 ---
 
 ## ⚙️ Arquitetura de Software e Game Loop
 
-O motor adota o padrão de projeto **Game Loop Desacoplado**, implementado através do `javafx.animation.AnimationTimer`. 
+O motor adota um **Game Loop desacoplado** com `javafx.animation.AnimationTimer`.
 
 ```mermaid
 classDiagram
@@ -65,7 +451,6 @@ classDiagram
         -GameWorld gameWorld
         -Renderer renderer
         -InputManager inputManager
-        -long lastTime
         +handle(long now)
         +update(double deltaTime)
         +render(double deltaTime)
@@ -85,227 +470,20 @@ classDiagram
         +render(GameWorld world, double deltaTime)
     }
 
-    GameEngine --> GameWorld : atualiza lógica física
+    GameEngine --> GameWorld : atualiza lógica e IA
     GameEngine --> Renderer : despacha renderização
     GameWorld --> TileMap : orquestra malha espacial
+    GameWorld --> Enemy : atualiza agentes de IA
 ```
 
-### O Desacoplamento Temporal ($\Delta t$)
-Para assegurar que simulações físicas e velocidades permaneçam perfeitamente idênticas em qualquer monitor (seja a 60 Hz, 144 Hz ou com quedas momentâneas de processamento), todo deslocamento é integrado multiplicando pelo delta de tempo em segundos:
+Ordem de um quadro em `GameWorld.update`: atualização do `TileMap` (obstáculos) → Paladino → combate → portais → **IA dos inimigos** (com `requestReplan()` se algum obstáculo mudou) → Bolas de Fogo → contato e dano.
 
-$$x_{t + \Delta t} = x_t + v_x \cdot \Delta t$$
-$$y_{t + \Delta t} = y_t + v_y \cdot \Delta t$$
+### Desacoplamento temporal ($\Delta t$)
+Todo deslocamento é integrado multiplicando pelo delta de tempo, o que mantém a simulação idêntica a 60 Hz, 144 Hz ou com quedas de quadro:
 
-Um limitador rígido ($\Delta t_{max} = 0.1\text{ s}$) atua como proteção contra o fenômeno de *spiral of death* ou transposição involuntária de barreiras sólidas (*tunneling*).
+$$x_{t + \Delta t} = x_t + v_x \cdot \Delta t, \qquad y_{t + \Delta t} = y_t + v_y \cdot \Delta t$$
 
----
-
-## 🗺️ Representação Espacial do Ambiente (TileMap e Colisões AABB)
-
-O universo físico é modelado como uma **Matriz Bidimensional Discreta** de $20 \times 15$ células, onde cada célula mede $40 \times 40\text{ pixels}$. Essa matriz atua simultaneamente como:
-1. **Camada de Renderização Gráfica:** Projeta texturas e detalhes pixel art.
-2. **Camada de Simulação Física:** Delimita superfícies transitáveis e barreiras sólidas.
-3. **Grafo de Navegação:** Fornece os nós e pesos de arestas para a Inteligência Artificial.
-
-```
-       Coluna 0     Coluna 1     Coluna 2     ...   Coluna 19
-Linha 0 [ Parede ]   [ Parede ]   [ Parede ]         [ Parede ]
-Linha 1 [ Parede ]   [ Portal ]   [  Piso  ]         [ Parede ]
-Linha 2 [ Parede ]   [  Piso  ]   [  Lama  ]         [ Parede ]
-  ...      ...          ...          ...                ...
-Linha 14[ Parede ]   [ Parede ]   [ Parede ]         [ Parede ]
-```
-
-### Detecção de Colisão AABB Desacoplada por Eixos
-Para verificar se uma entidade de largura $W$ e altura $H$ pode se deslocar, o sistema projeta sua caixa delimitadora (*Axis-Aligned Bounding Box*) contra a matriz em 4 vértices críticos:
-
-$$\text{Superior Esquerdo: } (\lfloor x / S \rfloor, \lfloor y / S \rfloor)$$
-$$\text{Superior Direito: } (\lfloor (x + W - \epsilon) / S \rfloor, \lfloor y / S \rfloor)$$
-$$\text{Inferior Esquerdo: } (\lfloor x / S \rfloor, \lfloor (y + H - \epsilon) / S \rfloor)$$
-$$\text{Inferior Direito: } (\lfloor (x + W - \epsilon) / S \rfloor, \lfloor (y + H - \epsilon) / S \rfloor)$$
-
-Onde $S = 40$ (tamanho do tile) e $\epsilon = 0.01$ (margem infinitesimal que impede falso bloqueio de borda).
-
-> **Desacoplamento de Eixos:** O teste de colisão é executado separadamente para o eixo $Y$ e para o eixo $X$. Esse desacoplamento permite que o personagem "escorregue" suavemente pelas paredes ao se mover diagonalmente em cantos, eliminando travamentos bruscos.
-
----
-
-## 🧠 Algoritmo de Busca Heurística A* (A-Star)
-
-O algoritmo **$A^*$** é uma técnica de busca informada em grafos que encontra o caminho de custo mínimo entre um ponto de partida (posição atual do inimigo) e um ponto de destino (posição do jogador), balanceando a distância já percorrida com a estimativa heurística do trajeto restante:
-
-$$\mathbf{F(n) = G(n) + H(n)}$$
-
-* **$G(n)$ — Custo Real Acumulado:** O esforço exato somado da origem até o nó $n$. Cada passo adiciona o custo de travessia do terreno visitado:
-  $$G(vizinho) = G(atual) + C_{terreno}(vizinho)$$
-* **$H(n)$ — Custo Heurístico Estimado:** Um cálculo matemático otimista da distância restante até o alvo. Como o jogo opera em movimentação ortogonal cardeal (Norte, Sul, Leste, Oeste), adota-se a **Heurística de Manhattan**:
-  $$H(n) = |col_n - col_{alvo}| + |row_n - row_{alvo}|$$
-* **$F(n)$ — Custo Total de Prioridade:** Determina qual nó da fronteira deve ser expandido prioritariamente.
-
-```mermaid
-flowchart TD
-    Start([Início da Busca]) --> OpenInit[Insere Nó Inicial no OpenSet com G=0 e F=H]
-    OpenInit --> LoopCheck{OpenSet vazio?}
-    LoopCheck -- Sim --> NoPath([Destino Inacessível / Retorna Lista Vazia])
-    LoopCheck -- Não --> PopMin[Extrai Nó com menor F da PriorityQueue]
-    PopMin --> AddClosed[Insere Nó no ClosedSet]
-    PopMin --> GoalCheck{Nó == Alvo?}
-    GoalCheck -- Sim --> Retrace[Reconstrói rota de trás para frente via Parent]
-    Retrace --> End([Retorna Lista Ordenada de Waypoints])
-    GoalCheck -- Não --> ForNeighbors[Para cada vizinho: Norte, Sul, Leste, Oeste]
-    ForNeighbors --> ValidCheck{Vizinho no ClosedSet ou Intransponível?}
-    ValidCheck -- Sim --> Discard[Ignora Vizinho]
-    ValidCheck -- Não --> CalcG[Calcula Tentative G = G atual + Custo Terreno]
-    CalcG --> BetterCheck{Tentative G < G do vizinho ou Nó Novo?}
-    BetterCheck -- Sim --> UpdateNode[Atualiza G, calcula H Manhattan, define Parent e insere no OpenSet]
-    BetterCheck -- Não --> Discard
-    UpdateNode --> LoopCheck
-```
-
-### Garantias Teóricas: Admissibilidade e Consistência
-1. **Admissibilidade ($h(n) \le h^*(n)$):** A distância de Manhattan em linha reta nunca excede a distância de menor custo possível no mapa. Por nunca superestimar o custo real, o $A^*$ tem garantia matemática de encontrar a **solução ótima**.
-2. **Consistência (Desigualdade Triangular):** Para qualquer nó $n$ e vizinho $n'$, temos $h(n) \le c(n, n') + h(n')$. Isso assegura que quando um nó é fechado, a rota ótima até ele já foi descoberta, dispensando reavaliações e garantindo máxima eficiência computacional.
-
-### Estruturas de Dados e Complexidade
-- **`openSet` (Fila Aberta):** Implementada via `java.util.PriorityQueue<Node>`. Utiliza a interface `Comparable<Node>` para manter a árvore binária ordenada pelo menor $F(n)$, permitindo extração em tempo $O(\log V)$.
-- **`closedSet` (Conjunto Fechado):** Implementado via `java.util.HashSet<Node>` com métodos `hashCode()` e `equals()` mapeados sobre as coordenadas discretas $(col, row)$, fornecendo checagem de pertinência em tempo $O(1)$.
-
----
-
-## 👾 Sistema Multi-Agentes e Arquétipos Autônomos
-
-Em vez de agentes com comportamento idêntico variando apenas vida ou dano, o sistema implementa **três arquétipos com fisiologias e percepções algorítmicas distintas**:
-
-```mermaid
-classDiagram
-    direction LR
-    class EnemyArchetype {
-        <<enumeration>>
-        DEMON
-        BAT
-        GHOST
-        +modifyTerrainCost(Tile tile) int
-        +calculateSpeedFactor(Tile tile) double
-    }
-
-    class Enemy {
-        -double x, y
-        -EnemyArchetype archetype
-        -AStarPathfinder pathfinder
-        -List~Node~ currentPath
-        +update(double deltaTime, double targetX, double targetY)
-        +recalculatePath(double targetX, double targetY)
-    }
-
-    Enemy --> EnemyArchetype : parametrizado por
-```
-
-### Análise Comparativa dos Agentes:
-
-| Arquétipo | Papel e Percepção | Velocidade Base | Modificador Biológico no $A^*$ | Comportamento Reativo |
-| :--- | :--- | :---: | :--- | :--- |
-| **Demônio** *(Bruiser)* | Terrestre pesado; audição apurada e visão frontal. | $95\text{ px/s}$ | Pondera custo integral do terreno ($1.0\times$). Evita lamaçal e piche quando há rotas alternativas. | Entra em **FÚRIA MELEE** (+30% de velocidade: $123.5\text{ px/s}$) quando a distância euclidiana ao jogador é $< 160\text{ px}$. Com linha de visão livre entre $90$ e $340\text{ px}$, para e **conjura uma Bola de Fogo** ($0.55\text{s}$ de aviso; $15$ de dano; recarga de $2.8\text{s}$). |
-| **Morcego** *(Predador Alado)* | Aéreo ágil; percepção por eco-caçada (ondas sonoras). | $250\text{ px/s}$ | Resistência alada: atenua o custo de terrenos acidentados pela metade: $C_{efetivo} = \max(1, \lfloor (C+1)/2 \rfloor)$. | **Muito rápido** (mais veloz que o Paladino, $200\text{ px/s}$). Recálculo do $A^*$ a cada $0.18\text{s}$ e **bote rasante** ($\times 1.5$ de velocidade por $0.4\text{s}$) a menos de $120\text{ px}$. |
-| **Espírito** *(Espectro)* | Espectral incorpóreo; visão radial 360 graus. | $105\text{ px/s}$ | **Imunidade etérea total:** Qualquer terreno transitável tem custo $1.0$ e velocidade nominal $1.0\times$. | Levitação constante sem produzir ruído e sem sofrer atolamento. **Atravessa paredes, portões e pontes fechadas:** não usa $A^*$, voa em linha reta até o Paladino (fica translúcido dentro das paredes). |
-
----
-
-## 🌾 Física de Terrenos e Modificadores de Deslocamento
-
-O motor desacopla o custo de busca do $A^*$ da velocidade física instantânea do ator. O `TileMap` processa múltiplos biomas com propriedades físicas únicas:
-
-$$\text{Velocidade Efetiva} = \text{Velocidade Base} \times \mu_{terreno}$$
-
-| Terreno | Identificador | Custo $G$ no $A^*$ | Multiplicador $\mu$ | Efeito Físico e Comportamental |
-| :--- | :---: | :---: | :---: | :--- |
-| **Pedra / Grama / Basalto** | `STONE_FLOOR` / `GRASS` / `BASALT_FLOOR` | **1** | $1.00\times$ (100%) | Atrito nominal. Deslocamento sem restrições. |
-| **Lamaçal Denso** | `MUD` | **2** | $0.50\times$ (50%) | Redução moderada de velocidade por viscosidade de solo. |
-| **Piche Viscoso** | `TAR` | **4** | $0.25\times$ (25%) | Atolamento extremo. Velocidade cai para um quarto da base. |
-| **Cinzas Vulcânicas** | `ASH` | **3** | $0.35\times$ (35%) | Resistência mecânica densa, induzindo os inimigos a buscar desvios. |
-| **Obsidiana Polida** | `OBSIDIAN` | **1** | $1.35\times$ (135%) | Superfície lisa sem atrito com física inercial de derrapagem. |
-| **Muralhas / Água / Lava** | `WALL` / `WATER` / `LAVA` | $\infty$ | $0.00\times$ (Bloqueado) | Barreira sólida intransponível (`walkable = false`). |
-
-### Modelagem Física Inercial na Obsidiana
-Ao caminhar sobre a `OBSIDIAN`, o Paladino deixa de ter aceleração instantânea e passa a obedecer a equações de **conservação de momento e decaimento inercial**:
-
-$$\mathbf{v}_{t + \Delta t} = (\mathbf{v}_t + \mathbf{a}_{input} \cdot \Delta t) \cdot \mu_{atrito}^{\Delta t \cdot 60}$$
-
-Onde $\mu_{atrito} = 0.94$ e $\mathbf{a}_{input} = 600\text{ px/s}^2$. O jogador experimenta derrapagem autêntica e precisa controlar o contra-esterço.
-
----
-
-## 🚪 Obstáculos Dinâmicos e Perturbações em Tempo de Execução
-
-O mundo físico contém mecanismos autônomos que alteram a conectividade do grafo dinamicamente:
-1. **Portões de Ferro (*Gates*):** Grades maciças que fecham corredores estratégicos.
-2. **Portas Deslizantes (*Sliding Doors*):** Barreiras laterais motorizadas.
-3. **Pontes Levadiças (*Drawbridges*):** Plataformas de madeira erguidas por correntes sobre rios e abismos.
-
-```mermaid
-stateDiagram-v2
-    [*] --> Fechado
-    Fechado --> Abrindo : Temporizador expira ou Tecla [ESPAÇO]
-    Abrindo --> Aberto : Transição gráfica atinge 1.0
-    Aberto --> Fechando : Temporizador expira ou Tecla [ESPAÇO]
-    Fechando --> Fechado : Transição gráfica atinge 0.0
-
-    state Aberto {
-        [*] --> OverrideWalkable : dynamicOverride = BRIDGE_PLANK ou null
-        OverrideWalkable --> AStarNotice : Notifica Agentes IA (Recalcular Rota)
-    }
-
-    state Fechado {
-        [*] --> OverrideBlocked : dynamicOverride = GATE_BARRIER ou null
-        OverrideBlocked --> AStarInvalidate : Invalida nós ativos
-    }
-```
-
-### Adaptação Reativa dos Agentes
-Ao contrário de sistemas ingênuos onde inimigos colidem cegamente contra portas fechadas:
-- Cada obstáculo emite uma notificação de mudança de malha para a classe `GameWorld`.
-- Os inimigos inspecionam os próximos nós planejados. Se o portão fechar à frente de um inimigo, o caminho é invalidado imediatamente e o $A^*$ é disparado no mesmo quadro, descobrindo rotas de contorno alternativas.
-
----
-
-## 🌀 Topologia de Biomas e Portais Dimensionais
-
-O jogo conecta três biomas geograficamente e esteticamente distintos em um anel topológico contínuo:
-
-```mermaid
-flowchart LR
-    Dungeon["🏰 Masmorra Sombria\n• Corredores góticos\n• Poças de piche\n• Portões de aço"]
-    Forest["🌲 Floresta Corrompida\n• Pântanos e lamaçais\n• Rio caudaloso\n• Pontes levadiças"]
-    Lava["🌋 Terras do Fogo\n• Obsidiana inercial\n• Campos de cinzas densas\n• Rios de lava"]
-
-    Dungeon <-->|Portal Esmeralda / Carmesim| Forest
-    Forest <-->|Portal Esmeralda / Laranja| Lava
-    Lava <-->|Portal Carmesim / Laranja| Dungeon
-```
-
-- **Mecânica de Transição Segura:** Ao pisar sobre o tile de um `Portal`, a coordenada central do jogador é comparada com a área de tolerância do vórtice. O mapa de destino é instanciado e os agentes de IA são posicionados em nós estratégicos do novo bioma, ativando um *cooldown* de $1.5\text{s}$ para evitar oscilações instantâneas entre mundos.
-
----
-
-## 📊 Painel de Telemetria em Tempo Real (Overhead HUD)
-
-Para viabilizar a auditoria científica do funcionamento dos algoritmos em tempo real, cada ator carrega sobre sua cabeça um painel translúcido de telemetria:
-
-```
-┌────────────────────────────────────────────────────────┐
-│ [Demônio] PERSEGUINDO (FÚRIA MELEE)                   │
-│ A* Lat: 0.35 ms | Nós Explorados: 42 | Passos: 7      │
-│ Score Rota F: 21 (Custo Real G: 11 + Heurística H: 10)│
-│ Vel: 85 px/s | Terreno: Lamaçal Denso (Custo: 2)      │
-└────────────────────────────────────────────────────────┘
-```
-
-### Variáveis Monitoradas:
-1. **Estado Comportamental:** Registra o modo deliberativo do agente (`PERSEGUINDO`, `FÚRIA MELEE`, `ECO-CAÇADA`, `FLUTUANDO`).
-2. **Latência de Busca ($A^* \text{ Lat}$):** Tempo gasto pela CPU na execução do método `findPath()`, mensurado em microssegundos com `System.nanoTime()` e formatado em milissegundos ($ms$).
-3. **Volume de Nós Explorados:** Total de células abertas e fechadas na fila de prioridade, mensurando o custo algorítmico da exploração espacial.
-4. **Decomposição do Custo:** Revela numericamente o valor de $F(n)$, a porção acumulada $G(n)$ de esforço de terreno e a distância heurística restante $H(n)$ até o Paladino.
-5. **Passos Restantes:** Contagem decrescente dos waypoints pendentes da trajetória.
-6. **Mecânica Motora:** Velocidade real calculada confrontada com a velocidade inata do personagem e o status de atrito (`NORMAL`, `LENTIDÃO -50%`, `ATOLADO -75%`, `DESLIZANDO +35%`).
+Um limite rígido ($\Delta t_{max} = 0.1\text{ s}$) protege contra a *spiral of death* e o *tunneling* através de paredes.
 
 ---
 
@@ -323,7 +501,7 @@ Use **↑/↓** e **Enter** para navegar pelo menu inicial e pelas configuraçõ
 | **`Q`** (padrão) | Magia de Cura | Custa **50 de Fé** e restaura 30 de vida. Não gasta Fé se a vida já está cheia. |
 | **`E`** (padrão) | Raio de Luz | Custa **20 de Fé**; dispara um projétil de longo alcance na direção do cursor. |
 | *(passivo)* | Dano de contato | Encostar em qualquer inimigo tira **20 de vida** (1 s de imunidade após cada dano). Ao zerar a vida, o Paladino desperta no início do bioma com vida cheia e Fé zerada. |
-| **`H`** | Alternar HUD de Telemetria | Alterna ciclicamente entre os modos **Completo** (4 linhas de métricas), **Compacto** e **Oculto**. |
+| **`H`** | Alternar HUD de Diagnóstico | Alterna ciclicamente o nível de detalhe da HUD (FPS, Δt e agentes de IA ativos na barra superior). |
 | **`T`** | Teletransporte Imediato | Transita ciclicamente entre os 3 biomas do jogo para testes de rotas. |
 | **`F12`** | Captura de Tela | Exporta instantaneamente um frame rasterizado em PNG de alta definição para `docs/screenshots/`. |
 
@@ -614,4 +792,4 @@ Escolha de acordo com a forma como você gerencia suas variáveis de ambiente:
 
 ---
 
-*Project Fade to Black — Engenharia de Software, Algoritmos Heurísticos e Simulação Física 2D.*
+*Project Fade to Black — IA Clássica para Agentes Autônomos (A\*, FSM, Percepção), Engenharia de Software e Simulação Física 2D.*

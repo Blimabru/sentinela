@@ -96,7 +96,7 @@ O terceiro bioma agora é uma caldeira vulcânica do mesmo tamanho da Masmorra e
 
 - **Terrenos novos** (`TerrainType`), com a mesma mecânica dos antigos: `BASALT_FLOOR` (piso normal, custo 1),
   `ASH` (cinzas, custo 3 e 35% de velocidade, no lugar da neve profunda), `OBSIDIAN` (obsidiana polida, 135% de
-  velocidade e inércia, no lugar do gelo) e `LAVA` (intransponível, no lugar do abismo; só se cruza sobre ponte).
+  velocidade e inércia, no lugar do gelo) e `LAVA` (no lugar do abismo; monstros só cruzam sobre ponte, e o Paladino pode pisar nela, ver abaixo).
 - **Layout** (`TileMap.buildLavaMap()`): rio de lava horizontal nas linhas 14 e 15 com 3 pontes levadiças em fases
   diferentes, paredões de basalto nas colunas 22 (norte) e 14 (sul) com portas deslizantes, riacho de lava vertical na
   coluna 27 com 2 pontes protegendo a câmara do portal, poças de lava, pistas de obsidiana e campos de cinzas.
@@ -105,6 +105,18 @@ O terceiro bioma agora é uma caldeira vulcânica do mesmo tamanho da Masmorra e
 - **15 inimigos comuns** (7 Demônios, 4 Morcegos, 4 Espíritos) em `GameWorld.spawnLavaEnemies()`, com a mesma
   detecção por distância dos outros biomas grandes, **mais o chefe final** (veja abaixo).
 - A lava é desenhada com brilho pulsante no `Renderer.drawLavaTile()`.
+- **Lava pisável pelo Paladino**: `Tile.isWalkableForPlayer()` aceita a lava, então `Player.checkCollision` deixa o
+  Paladino entrar nela. Dentro dela ele anda a 60% (`TerrainType.LAVA`) e perde `Player.LAVA_DAMAGE_PER_SECOND` (15)
+  de vida por segundo, com o brilho vermelho de dano aceso.
+- **Demônios andam na lava**: `EnemyArchetype.canWalkOn` deixa o Demônio (e o Senhor do Fogo) pisar na lava à vontade,
+  sem lentidão e sem dano. O A* recebe essa regra como predicado de passagem e a lava custa 1 para eles. Morcegos e
+  Espíritos seguem evitando a lava (Espíritos atravessam tudo em linha reta); se o Paladino estiver nela, Morcegos
+  perseguem até a margem mais próxima (`Enemy.nearestWalkableCell`). Bolas de Fogo, Raios de Luz e a linha de visão
+  passam por cima da lava (`Tile.blocksProjectiles()`), então um Demônio dentro dela também consegue atirar.
+- **Ninguém fica preso**: quando um portão, porta ou ponte fecha (ciclo automático ou tecla de interação),
+  `GameWorld.ejectTrappedEntities` move o Paladino e os monstros que estiverem na área dele para o ponto livre mais
+  próximo, fora do obstáculo e em chão seguro. Espíritos atravessam paredes e não são movidos. Uma ponte erguida sobre
+  lava não prende o Paladino nem os Demônios (ambos pisam na lava), mas prende Morcegos, que são empurrados para fora.
 
 ## Chefe final e tela de vitória
 

@@ -13,6 +13,7 @@ import cloud.plataformatech.fadetoblack.input.InputManager.Action;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Predicate;
 
 /**
  * Fachada central do domínio de simulação do jogo.
@@ -228,6 +229,15 @@ public class GameWorld {
         // 1. Atualiza ciclos de obstáculos móveis e registra se houve abertura/fechamento topológico
         boolean obstacleStateChanged = tileMap.update(deltaTime);
 
+        // 1b. Portão, porta ou ponte que acabou de fechar não pode prender ninguém: empurra Paladino e monstros para fora
+        if (obstacleStateChanged) {
+            for (DynamicObstacle obs : tileMap.getDynamicObstacles()) {
+                if (obs.isStateChangedThisFrame()) {
+                    ejectTrappedEntities(obs);
+                }
+            }
+        }
+
         // 2. Processa movimentação, física de terreno e colisões AABB do protagonista
         player.update(deltaTime, input, tileMap);
         updateCamera();
@@ -309,6 +319,106 @@ public class GameWorld {
         if (player.getHealth() <= 0.0) {
             gameOver = true;
         }
+    }
+
+    // ==========================================================================
+    // PORTAS FECHANDO: NINGUÉM FICA PRESO
+    // ==========================================================================
+
+    /**
+     * Se o obstáculo está fechado, move para fora dele o Paladino e os monstros que ficaram presos na sua área
+     * (um portão ou porta fechando por cima, ou uma ponte erguida revelando água). Chamado no quadro exato em
+     * que o obstáculo fecha, por ciclo automático ou por acionamento manual. Espíritos atravessam paredes e
+     * não precisam ser movidos. Como o Paladino pode pisar na lava, uma ponte erguida sobre lava não o prende.
+     *
+     * @param obs Obstáculo que acabou de mudar de estado.
+     */
+    private void ejectTrappedEntities(DynamicObstacle obs) {
+        if (obs.isOpen()) {
+            return;
+        }
+
+        if (isTrapped(player.getX(), player.getY(), player.getWidth(), player.getHeight(), obs, Tile::isWalkableForPlayer)) {
+            double[] spot = findFreeSpot(player.getX(), player.getY(), player.getWidth(), player.getHeight(), obs);
+            if (spot != null) {
+                player.setPosition(spot[0], spot[1]);
+                setNotification("Você foi empurrado para fora da passagem!");
+            }
+        }
+
+        for (Enemy enemy : enemies) {
+            if (enemy.getArchetype().canPhaseThroughWalls()) {
+                continue;
+            }
+            if (isTrapped(enemy.getX(), enemy.getY(), enemy.getWidth(), enemy.getHeight(), obs, enemy.getArchetype()::canWalkOn)) {
+                double[] spot = findFreeSpot(enemy.getX(), enemy.getY(), enemy.getWidth(), enemy.getHeight(), obs);
+                if (spot != null) {
+                    enemy.setPosition(spot[0], spot[1]);
+                }
+            }
+        }
+    }
+
+    /**
+     * Indica se a hitbox toca alguma célula do obstáculo que, no estado atual, não pode ser ocupada por quem a
+     * carrega ({@code passable} decide: o Paladino aceita lava, os monstros não).
+     */
+    private boolean isTrapped(double x, double y, double w, double h, DynamicObstacle obs, Predicate<Tile> passable) {
+        int ts = TileMap.TILE_SIZE;
+        int c0 = (int) Math.floor(x / ts);
+        int c1 = (int) Math.floor((x + w - 0.01) / ts);
+        int r0 = (int) Math.floor(y / ts);
+        int r1 = (int) Math.floor((y + h - 0.01) / ts);
+        for (int c = c0; c <= c1; c++) {
+            for (int r = r0; r <= r1; r++) {
+                if (obs.occupies(c, r) && !passable.test(tileMap.getTile(c, r))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Procura, num raio de 6 células (passo de 8 px), a posição livre mais próxima da hitbox atual: toda a
+     * hitbox sobre chão seguro (lava não vale, nem para o Paladino) e fora da área do obstáculo.
+     *
+     * @return Canto superior esquerdo {@code {x, y}} do ponto escolhido, ou {@code null} se não houver espaço.
+     */
+    private double[] findFreeSpot(double x, double y, double w, double h, DynamicObstacle obs) {
+        double range = 6.0 * TileMap.TILE_SIZE;
+        double step = 8.0;
+        double cx = x + w / 2.0;
+        double cy = y + h / 2.0;
+        double bestDist = Double.MAX_VALUE;
+        double[] best = null;
+        for (double px = x - range; px <= x + range; px += step) {
+            for (double py = y - range; py <= y + range; py += step) {
+                double dist = Math.hypot(px + w / 2.0 - cx, py + h / 2.0 - cy);
+                if (dist < bestDist && isFreeBox(px, py, w, h, obs)) {
+                    bestDist = dist;
+                    best = new double[]{px, py};
+                }
+            }
+        }
+        return best;
+    }
+
+    /** Verifica se a hitbox cabe inteira em chão caminhável, sem encostar nas células do obstáculo. */
+    private boolean isFreeBox(double x, double y, double w, double h, DynamicObstacle obs) {
+        int ts = TileMap.TILE_SIZE;
+        int c0 = (int) Math.floor(x / ts);
+        int c1 = (int) Math.floor((x + w - 0.01) / ts);
+        int r0 = (int) Math.floor(y / ts);
+        int r1 = (int) Math.floor((y + h - 0.01) / ts);
+        for (int c = c0; c <= c1; c++) {
+            for (int r = r0; r <= r1; r++) {
+                if (obs.occupies(c, r) || !tileMap.getTile(c, r).isWalkable()) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     // ==========================================================================
@@ -481,6 +591,7 @@ public class GameWorld {
 
             if (Math.hypot(px - obsCenterX, py - obsCenterY) < 100.0) {
                 obs.toggle(tileMap);
+                ejectTrappedEntities(obs);
                 setNotification(obs.getType().getLabel() + " " + (obs.isOpen() ? "ABERTO" : "FECHADO") + " manualmente!");
                 // Replaneja todas as rotas no mesmo quadro para demonstração instantânea do A* reativo
                 for (Enemy enemy : enemies) {

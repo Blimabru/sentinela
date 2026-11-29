@@ -68,6 +68,8 @@ public class Player {
 
     /** Dano que cada inimigo causa ao encostar no Paladino. */
     public static final double CONTACT_DAMAGE = 20.0;
+    /** Dano contínuo (vida por segundo) enquanto o centro do Paladino está sobre a lava. */
+    public static final double LAVA_DAMAGE_PER_SECOND = 15.0;
     /** Imunidade após levar dano, em segundos (evita perder vida a cada quadro). */
     public static final double HURT_INVULNERABILITY = 1.0;
 
@@ -80,6 +82,8 @@ public class Player {
     private double swingTimer = 0.0;
     private double healFxTimer = 0.0;
     private double hurtTimer = 0.0;
+    // Verdadeiro no quadro em que o Paladino está dentro da lava (alimenta o brilho vermelho de dano)
+    private boolean burning = false;
 
     // Animação de caminhada do sprite: avança só enquanto o Paladino se move (mais rápido quanto maior a velocidade)
     private double walkTimer = 0.0;
@@ -131,8 +135,16 @@ public class Player {
             this.statusEffect = "CINZAS DENSAS (-65%)";
         } else if (terrainType == TerrainType.OBSIDIAN) {
             this.statusEffect = "DESLIZANDO (+35%)";
+        } else if (terrainType == TerrainType.LAVA) {
+            this.statusEffect = "QUEIMANDO NA LAVA";
         } else {
             this.statusEffect = "NORMAL";
+        }
+
+        // Lava: o Paladino pode atravessá-la, mas perde vida continuamente enquanto estiver dentro
+        this.burning = terrainType == TerrainType.LAVA;
+        if (burning) {
+            takeDamage(LAVA_DAMAGE_PER_SECOND * deltaTime);
         }
 
         double targetSpeed = baseSpeed * speedMultiplier;
@@ -222,10 +234,11 @@ public class Player {
         int topTile = (int) (testY / TileMap.TILE_SIZE);
         int bottomTile = (int) ((testY + height - 0.01) / TileMap.TILE_SIZE);
 
-        if (!tileMap.getTile(leftTile, topTile).isWalkable()) return true;
-        if (!tileMap.getTile(rightTile, topTile).isWalkable()) return true;
-        if (!tileMap.getTile(leftTile, bottomTile).isWalkable()) return true;
-        if (!tileMap.getTile(rightTile, bottomTile).isWalkable()) return true;
+        // A lava conta como chão para o Paladino (ele se queima), mas paredes, água e portões continuam bloqueando
+        if (!tileMap.getTile(leftTile, topTile).isWalkableForPlayer()) return true;
+        if (!tileMap.getTile(rightTile, topTile).isWalkableForPlayer()) return true;
+        if (!tileMap.getTile(leftTile, bottomTile).isWalkableForPlayer()) return true;
+        if (!tileMap.getTile(rightTile, bottomTile).isWalkableForPlayer()) return true;
 
         return false;
     }
@@ -517,7 +530,8 @@ public class Player {
 
     /** @return Intensidade do brilho de dano, de 1 (recém-ferido) a 0 (sem efeito). */
     public double getHurtFlash() {
-        return hurtTimer / HURT_INVULNERABILITY;
+        // Dentro da lava o brilho vermelho fica aceso, mesmo sem a janela de imunidade de um golpe
+        return Math.max(hurtTimer / HURT_INVULNERABILITY, burning ? 0.5 : 0.0);
     }
 
     /** Restaura vida total e zera a Fé (usado ao despertar após cair em combate). */

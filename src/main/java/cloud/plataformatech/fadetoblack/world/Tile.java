@@ -72,6 +72,27 @@ public class Tile {
     }
 
     /**
+     * Informa se o Paladino pode pisar nesta célula: tudo que é transitável mais a lava, que ele atravessa
+     * ao custo de dano contínuo. Monstros e A* seguem usando {@link #isWalkable()} e continuam evitando a lava.
+     *
+     * @return {@code true} se o jogador consegue ocupar a célula (ainda que se queimando).
+     */
+    public boolean isWalkableForPlayer() {
+        TerrainType current = getEffectiveType();
+        return current.isWalkable() || current == TerrainType.LAVA;
+    }
+
+    /**
+     * Informa se esta célula barra projéteis (Bolas de Fogo e Raios de Luz) e a linha de visão dos Demônios.
+     * Paredes, água e portões fechados barram; a lava não, porque é só um piso quente e se enxerga e atira por cima.
+     *
+     * @return {@code true} se a célula é uma barreira para projéteis.
+     */
+    public boolean blocksProjectiles() {
+        return !isWalkable() && getEffectiveType() != TerrainType.LAVA;
+    }
+
+    /**
      * Retorna o custo nominal de travessia do terreno efetivo para consultas do algoritmo A*.
      *
      * @return Peso heurístico do solo ativo.
