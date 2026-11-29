@@ -63,3 +63,15 @@ o Paladino (`GameWorld.getCameraX/Y`). A Floresta e o Pico Nevado continuam 20 x
   cópia. O console mostra `[SpriteAtlas] sprites pixel art carregados.` quando está tudo certo.
 - **`jogar.sh` / `jogar.bat`**: quando a pasta `src/` existe, o jogo é recompilado a cada abertura. Antes, os scripts
   abriam um `fade-to-black.jar` antigo se ele já existisse, e o jogo subia na versão velha (personagens quadrados).
+
+## Tela de game over
+
+Quando a vida do Paladino chega a 0 o mundo congela, o cenário escurece em vermelho e aparece o painel
+**"VOCÊ MORREU"** com duas opções (teclado ou mouse):
+
+- **Tentar novamente**: reinicia a partida do começo (sala inicial da Masmorra, vida cheia, Fé zerada, todos os inimigos de volta).
+- **Sair**: volta ao menu inicial; "Iniciar jornada" começa uma partida nova.
+
+Os botões só respondem depois de 0,8 s, para que um clique ou tecla do combate não escolha uma opção sem querer.
+O estado fica em `GameWorld.isGameOver()/restart()`, o fluxo em `GameEngine.handleGameOver()` e o desenho em
+`Renderer.drawGameOver()`.

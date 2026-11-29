@@ -53,6 +53,13 @@ public class GameEngine extends AnimationTimer {
     private double lastMouseX = -1;
     private double lastMouseY = -1;
 
+    // Tela de game over: opção selecionada, tempo desde a morte e se a tela já foi inicializada.
+    // O atraso evita que um clique/tecla do combate escolha uma opção sem querer no instante da morte.
+    private static final double GAME_OVER_INPUT_DELAY = 0.8;
+    private int gameOverSelectedIndex = 0;
+    private double gameOverElapsed = 0.0;
+    private boolean gameOverActive = false;
+
     private boolean gameStarted = false;
     private boolean settingsOpen = false;
     private boolean settingsFromPause = false;
@@ -123,12 +130,14 @@ public class GameEngine extends AnimationTimer {
             handleSettingsMenu();
         } else if (!gameStarted) {
             handleMainMenu();
+        } else if (gameWorld.isGameOver()) {
+            handleGameOver(deltaTime);
         } else {
             // Processa o menu de pausa antes das demais entradas.
             handlePauseMenu();
         }
 
-        if (gameStarted && !paused) {
+        if (gameStarted && !paused && !gameWorld.isGameOver()) {
             // Processa comandos de inspeção antes de atualizar o mundo
             handleDebugShortcuts();
 
@@ -163,6 +172,51 @@ public class GameEngine extends AnimationTimer {
                 case 1 -> openSettings(false);
                 case 2 -> exitAction.run();
                 default -> throw new IllegalStateException("Opção de menu inicial inválida.");
+            }
+        }
+        enterKeyWasPressed = enterPressed;
+    }
+
+    /**
+     * Tela de game over: "Tentar novamente" reinicia a partida do começo; "Sair" volta ao menu inicial.
+     * Aceita teclado e mouse, mas só depois de um curto atraso após a morte.
+     */
+    private void handleGameOver(double deltaTime) {
+        if (!gameOverActive) {
+            // Primeiro quadro da tela: descarta cliques e teclas ainda pressionados da luta
+            gameOverActive = true;
+            gameOverElapsed = 0.0;
+            gameOverSelectedIndex = 0;
+            paused = false;
+            inputManager.swallowCurrentClick();
+            enterKeyWasPressed = true;
+            upKeyWasPressed = isMenuUpPressed();
+            downKeyWasPressed = isMenuDownPressed();
+            pauseKeyWasPressed = true;
+        }
+        gameOverElapsed += deltaTime;
+
+        navigateMenu(2);
+
+        int hover = MenuLayout.GAME_OVER.hit(inputManager.getMouseX(), inputManager.getMouseY(), 2);
+        boolean ready = gameOverElapsed >= GAME_OVER_INPUT_DELAY;
+        boolean clicked = ready && menuClickThisFrame && hover >= 0;
+        if (ready && hover >= 0 && (mouseMovedThisFrame || clicked)) {
+            gameOverSelectedIndex = hover;
+        }
+
+        boolean enterPressed = isConfirmPressed();
+        if (ready && ((enterPressed && !enterKeyWasPressed) || clicked)) {
+            if (clicked) {
+                inputManager.swallowCurrentClick();
+            }
+            gameWorld.restart();
+            gameOverActive = false;
+            if (gameOverSelectedIndex == 1) {
+                // Sair: volta ao menu inicial (a próxima partida já começa do zero)
+                gameStarted = false;
+                mainMenuSelectedIndex = 0;
+                focusCanvasAction.run();
             }
         }
         enterKeyWasPressed = enterPressed;
@@ -293,8 +347,7 @@ public class GameEngine extends AnimationTimer {
     private void navigateMenu(int optionCount) {
         boolean upPressed = isMenuUpPressed();
         if (upPressed && !upKeyWasPressed) {
-            int selectedIndex = settingsOpen ? settingsSelectedIndex
-                    : gameStarted ? pauseMenuSelectedIndex : mainMenuSelectedIndex;
+            int selectedIndex = currentSelectedIndex();
             selectedIndex = (selectedIndex + optionCount - 1) % optionCount;
             setSelectedIndex(selectedIndex);
         }
@@ -302,8 +355,7 @@ public class GameEngine extends AnimationTimer {
 
         boolean downPressed = isMenuDownPressed();
         if (downPressed && !downKeyWasPressed) {
-            int selectedIndex = settingsOpen ? settingsSelectedIndex
-                    : gameStarted ? pauseMenuSelectedIndex : mainMenuSelectedIndex;
+            int selectedIndex = currentSelectedIndex();
             selectedIndex = (selectedIndex + 1) % optionCount;
             setSelectedIndex(selectedIndex);
         }
@@ -318,9 +370,22 @@ public class GameEngine extends AnimationTimer {
         return inputManager.isKeyPressed(KeyCode.DOWN) || inputManager.isActionPressed(Action.MOVE_DOWN);
     }
 
+    /** Opção selecionada do menu que está na tela agora. */
+    private int currentSelectedIndex() {
+        if (settingsOpen) {
+            return settingsSelectedIndex;
+        }
+        if (gameStarted && gameWorld.isGameOver()) {
+            return gameOverSelectedIndex;
+        }
+        return gameStarted ? pauseMenuSelectedIndex : mainMenuSelectedIndex;
+    }
+
     private void setSelectedIndex(int index) {
         if (settingsOpen) {
             settingsSelectedIndex = index;
+        } else if (gameStarted && gameWorld.isGameOver()) {
+            gameOverSelectedIndex = index;
         } else if (gameStarted && paused) {
             pauseMenuSelectedIndex = index;
         } else {
@@ -405,6 +470,8 @@ public class GameEngine extends AnimationTimer {
         if (settingsOpen) {
             renderer.drawSettingsMenu(inputManager, settingsSelectedIndex, awaitingBinding,
                     settingsMessage, settingsFromPause, renderer.getHudDetailLevel());
+        } else if (gameWorld.isGameOver()) {
+            renderer.drawGameOver(gameOverSelectedIndex, gameOverElapsed);
         } else if (paused) {
             renderer.drawThemedPauseMenu(pauseMenuSelectedIndex);
         }

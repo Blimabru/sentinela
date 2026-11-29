@@ -324,6 +324,60 @@ public class Renderer {
         gc.fillText("↑  ↓  NAVEGAR         ENTER  CONFIRMAR   •   OU USE O MOUSE", 611, 548);
     }
 
+    /**
+     * Tela de game over desenhada sobre o último quadro do jogo: o cenário escurece em vermelho e, depois de
+     * um instante, surge o painel com "Tentar novamente" e "Sair".
+     *
+     * @param selectedIndex Opção destacada (0 = Tentar novamente, 1 = Sair).
+     * @param elapsed       Segundos desde a morte (controla o fade-in).
+     */
+    public void drawGameOver(int selectedIndex, double elapsed) {
+        applyLogicalTransform();
+
+        // Escurece o cenário congelado com um véu vermelho-sangue que vai ficando mais denso
+        double veil = Math.min(0.88, elapsed * 1.1);
+        gc.setFill(Color.rgb(26, 0, 6, veil));
+        gc.fillRect(0, 0, GameApplication.WIDTH, GameApplication.HEIGHT);
+
+        // O painel aparece com fade-in depois de meio segundo
+        double fade = Math.max(0.0, Math.min(1.0, (elapsed - 0.5) * 2.5));
+        if (fade <= 0.0) {
+            return;
+        }
+        gc.setGlobalAlpha(fade);
+
+        double panelX = 190;
+        double panelWidth = 420;
+        drawMenuPanel(panelX, 130, panelWidth, 340);
+
+        gc.setTextAlign(TextAlignment.CENTER);
+        gc.setFill(Color.web("#d1a85b"));
+        gc.setFont(Font.font("Serif", FontWeight.BOLD, 12));
+        gc.fillText("SENTINELA  /  FIM DA JORNADA", 400, 170);
+        drawFittedCenteredText("VOCÊ MORREU", 400, 222, "Serif", FontWeight.EXTRA_BOLD, 44, 24,
+                panelWidth - 48, Color.web("#c1121f"));
+        gc.setTextAlign(TextAlignment.CENTER);
+        gc.setFill(Color.web("#a1a1aa"));
+        gc.setFont(Font.font("SansSerif", FontWeight.NORMAL, 13));
+        gc.fillText("O Paladino tombou e a Luz se apagou nas trevas.", 400, 250);
+        drawMenuDivider(panelX + 38, 268, panelX + panelWidth - 38);
+
+        String[] options = {"Tentar novamente", "Sair"};
+        for (int i = 0; i < options.length; i++) {
+            drawMenuButton(MenuLayout.GAME_OVER.x(),
+                    MenuLayout.GAME_OVER.firstBaseline() + i * MenuLayout.GAME_OVER.step(),
+                    MenuLayout.GAME_OVER.width(), MenuLayout.GAME_OVER.height(),
+                    options[i], i == selectedIndex);
+        }
+
+        gc.setTextAlign(TextAlignment.CENTER);
+        gc.setFill(Color.web("#a1a1aa"));
+        gc.setFont(Font.font("SansSerif", FontWeight.NORMAL, 12));
+        gc.fillText("[↑/↓] Navegar   •   [Enter] Selecionar   •   ou use o mouse", 400, 440);
+
+        gc.setGlobalAlpha(1.0);
+    }
+
     public void drawThemedPauseMenu(int selectedIndex) {
         applyLogicalTransform();
         gc.setFill(Color.rgb(4, 5, 10, 0.78));
@@ -1473,4 +1527,66 @@ public class Renderer {
                 player.getCurrentSpeed(), player.getBaseSpeed(), player.getStatusEffect()), boxX + 6, boxY + 39);
     }
 
+    // ==========================================================================
+    // 7. BARRA SUPERIOR DE TELEMETRIA GLOBAL E NOTIFICAÇÕES
+    // ==========================================================================
+    /**
+     * Renderiza o painel fixo no topo ({@code 800 x 34 px}) com identificação do projeto e bioma,
+     * taxa instantânea de quadros por segundo (FPS), passo temporal ({@code deltaTime}), atalhos de teclado
+     * e o toast de notificação temporário centralizado logo abaixo do cabeçalho.
+     *
+     * @param world     Mundo ativo fornecendo mapa, lista de inimigos e notificação pendente.
+     * @param deltaTime Intervalo do quadro em segundos (protegido contra divisão por zero).
+     */
+    private void drawGlobalTelemetryHeader(GameWorld world, double deltaTime) {
+        // Fundo escuro semitransparente de 34 px ao longo de toda a largura superior
+        gc.setFill(Color.web("#050505", 0.90));
+        gc.fillRect(0, 0, GameApplication.WIDTH, 34);
+
+        // Filete separador inferior delimitando a área de instrumentação
+        gc.setStroke(Color.web("#2b2d42"));
+        gc.setLineWidth(1.0);
+        gc.strokeLine(0, 34, GameApplication.WIDTH, 34);
+
+        gc.setFont(Font.font("Consolas", FontWeight.BOLD, 11));
+        gc.setTextAlign(TextAlignment.LEFT);
+
+        // Coluna esquerda: título do sistema e bioma em execução
+        gc.setFill(Color.web("#ffd166"));
+        gc.fillText("PROJECT FADE TO BLACK", 12, 16);
+
+        gc.setFont(Font.font("Consolas", FontWeight.NORMAL, 10));
+        gc.setFill(Color.web("#a8dadc"));
+        gc.fillText(String.format("MAPA: %s", world.getTileMap().getCurrentMapType().getTitle().toUpperCase()), 12, 28);
+
+        // Coluna central: FPS protegido contra divisão por zero caso deltaTime tenda a zero
+        int fps = (int) (1.0 / Math.max(0.0001, deltaTime));
+        gc.setFill(Color.web("#e0e1dd"));
+        gc.fillText(String.format("FPS: %d | Delta: %.3fs | Agentes IA: %d/%d Ativos",
+                fps, deltaTime, world.getEnemies().size(), world.getEnemiesSpawned()), 260, 20);
+
+        // Coluna direita: referência rápida de comandos interativos
+        gc.setFill(Color.web("#ced4da"));
+        gc.fillText("[ESPAÇO] Mecanismos | [H] HUD IA | [T] Trocar Mapa", 520, 20);
+
+        // Faixa flutuante de notificação temporária exibida em transições e acionamentos manuais
+        String notification = world.getLastNotification();
+        if (notification != null) {
+            double notifW = 320;
+            double notifH = 22;
+            double nx = (GameApplication.WIDTH - notifW) / 2.0;
+            double ny = 40;
+
+            gc.setFill(Color.web("#000000", 0.85));
+            gc.fillRoundRect(nx, ny, notifW, notifH, 6, 6);
+            gc.setStroke(Color.web("#48cae4"));
+            gc.setLineWidth(1.0);
+            gc.strokeRoundRect(nx, ny, notifW, notifH, 6, 6);
+
+            gc.setFill(Color.web("#48cae4"));
+            gc.setFont(Font.font("Consolas", FontWeight.BOLD, 10));
+            gc.setTextAlign(TextAlignment.CENTER);
+            gc.fillText(notification, GameApplication.WIDTH / 2.0, ny + 15);
+        }
+    }
 }

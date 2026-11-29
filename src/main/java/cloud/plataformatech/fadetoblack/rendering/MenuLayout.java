@@ -44,6 +44,8 @@ public final class MenuLayout {
     public static final Grid MAIN = new Grid(72, 302, 53, 326, 42);
     /** Menu de pausa: Continuar / Novo jogo / Configurações / Menu inicial / Sair. */
     public static final Grid PAUSE = new Grid(240, 245, 48, 320, 38);
+    /** Tela de game over: Tentar novamente / Sair. */
+    public static final Grid GAME_OVER = new Grid(250, 320, 56, 300, 42);
     /** Linhas da tela de configurações (uma por ação, mais telemetria e voltar). */
     public static final Grid SETTINGS = new Grid(84, 164, 29, 632, 26);
 }

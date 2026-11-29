@@ -35,6 +35,8 @@ public class GameWorld {
     // Só rola em mapas maiores que a tela (ex.: Masmorra 40x30); nos demais fica em (0, 0).
     private double cameraX = 0.0;
     private double cameraY = 0.0;
+    // Fim de jogo: ligado quando a vida do Paladino chega a zero (o mundo para até o GameEngine reiniciar)
+    private boolean gameOver = false;
     // Quantos inimigos o bioma atual criou (a lista diminui conforme eles morrem)
     private int enemiesSpawned = 0;
 
@@ -167,6 +169,9 @@ public class GameWorld {
      * @param input     Gerenciador de teclado consultado para movimentação e interação com obstáculos.
      */
     public void update(double deltaTime, InputManager input) {
+        if (gameOver) {
+            return;
+        }
         if (notificationTimer > 0) {
             notificationTimer -= deltaTime;
         }
@@ -210,7 +215,7 @@ public class GameWorld {
         // 5b. Bolas de Fogo: recolhe as recém-conjuradas e avança todas (podem ferir o Paladino)
         updateFireballs(deltaTime);
 
-        // 6. Contato com inimigos causa dano ao Paladino; se a vida zerar, ele desperta no início do bioma
+        // 6. Contato com inimigos causa dano ao Paladino; se a vida zerar, começa o game over
         resolveEnemyContact();
     }
 
@@ -233,7 +238,7 @@ public class GameWorld {
 
     /**
      * Aplica {@link Player#CONTACT_DAMAGE} quando um inimigo sobrepõe o Paladino (hitboxes reduzidas em
-     * 4 px por lado, para que só encostões reais machuquem). Zerar a vida reinicia o bioma atual.
+     * 4 px por lado, para que só encostões reais machuquem). Zerar a vida encerra a partida (game over).
      */
     private void resolveEnemyContact() {
         double inset = 4.0;
@@ -247,10 +252,9 @@ public class GameWorld {
             }
         }
 
+        // Vida zerada: o Paladino morre e começa a tela de game over (o mundo congela)
         if (player.getHealth() <= 0.0) {
-            changeMap(tileMap.getCurrentMapType(), 4, 7);
-            player.restoreAfterDeath();
-            setNotification("O Paladino tombou... e desperta nas trevas outra vez");
+            gameOver = true;
         }
     }
 
@@ -354,6 +358,22 @@ public class GameWorld {
     /** @return Quantos inimigos o bioma atual criou (inclui os já derrotados). */
     public int getEnemiesSpawned() {
         return enemiesSpawned;
+    }
+
+    /** @return {@code true} quando o Paladino morreu e a tela de game over deve ser exibida. */
+    public boolean isGameOver() {
+        return gameOver;
+    }
+
+    /**
+     * Reinicia o jogo do começo: Paladino com vida cheia e Fé zerada na sala inicial da Masmorra, com todos
+     * os inimigos de volta aos seus lugares.
+     */
+    public void restart() {
+        gameOver = false;
+        changeMap(MapType.DUNGEON, 4, 4);
+        player.restoreAfterDeath();
+        setNotification("A jornada recomeça...");
     }
 
     /**
